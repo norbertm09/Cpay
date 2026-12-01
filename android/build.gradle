@@ -7,5 +7,5 @@ plugins {
     id 'com.android.library' version '9.5.1' apply false
     // KSP 2.3.x (decorrele de la version de Kotlin, AGP >= 8.12) ; 2.3.13 porte une regression (executions concurrentes,
     // google/ksp#3286) : on reste en 2.3.12. Room 2.8.5 est le processeur.
-    id 'com.google.devtools.ksp' version '2.3.12' apply false
+    id 'com.google.devtools.ksp' version '2.3.14' apply false
 }
