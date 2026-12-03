@@ -384,6 +384,9 @@ fi
 if [ "$SKIP_MIGRATIONS" = false ]; then
   log "Migrations (src/config/migrate.js)…"
   compose run --rm --no-deps -T -e RUN_MIGRATIONS=false api-blue node src/config/migrate.js || die "Migrations echouees"
+  # Audit 2026-12-03 (confidentialite) : secrets stockes en clair chiffres a chaque deploiement (idempotent, aucun secret affiche)
+  log "Chiffrement des secrets residuels (MFA, configurations de notification)…"
+  compose run --rm --no-deps -T -e RUN_MIGRATIONS=false api-blue sh -c 'node scripts/encrypt-mfa-secrets.js && node scripts/encrypt-api-configs.js' || die "Chiffrement des secrets echoue (CONFIG_ENCRYPTION_KEY ?)"
 else
   warn "Migrations ignorees (--skip-migrations)"
 fi

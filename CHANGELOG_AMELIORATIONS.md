@@ -1,5 +1,23 @@
 # Changelog - ameliorations integrees
 
+## 2.7.3-confidentialite-1203 (2026-12-03) — audit confidentialite du 3 decembre (6 constats)
+* Reponses des portails de distribution sans empreinte de mot de passe ni secret MFA : colonnes explicites + filtre de
+  sortie `omitSensitive` sur les quatre routeurs (vues comprises).
+* Configurations de notification : secrets chiffres a l'ecriture, masques dans `GET /api-configs` et
+  `GET /notification-configs` (reserves a super_admin / ops_admin), dechiffres pour les tests d'envoi.
+* Secrets TOTP chiffres au repos (AES-256-GCM, CONFIG_ENCRYPTION_KEY) : `sealMfaSecret` / `openMfaSecret`, migration
+  016 (colonnes 255), `scripts/encrypt-mfa-secrets.js` lance par `deploy.sh` apres les migrations (avec
+  `encrypt-api-configs.js`).
+* Sessions : portails agent / agency / bank / partners — rejeu uniquement sous la meme identite et sans deconnexion
+  intermediaire (epoque de session) ; Expo `auth-client` — epoque, refresh tardif ignore apres deconnexion, refresh
+  d'un autre utilisateur refuse. 3 tests Expo.
+* Journaux : format Winston de masquage (`config/redact.js`), reponses Airtel resumees.
+* Suppression de compte : effacement distinct de la fermeture (`POST /admin/account-deletion-requests/:id/purge`,
+  delai ACCOUNT_PURGE_DELAY_DAYS, statut `purged`, resume, audit ACCOUNT_DATA_PURGED, bouton back-office) ;
+  `docs/DONNEES-PERSONNELLES.md` (inventaire, durees), page legale mise a jour.
+* `docs/AUDIT-2026-12-03-CONFIDENTIALITE.md` : reponse constat par constat ; tests
+  `audit-1203-confidentialite.test.js` (9 cas), `lot4-account-deletion.test.js` (+2), portail admin (+2).
+
 ## 2.7.3-deploy-db-preflight (2026-11-18) — connexion PostgreSQL testee avant sauvegarde et migrations
 * Incident du 18 novembre : DB_SSL_CA_FILE renseigne sans fichier sur l'hote + retrait de DB_SSL_REJECT_UNAUTHORIZED ->
   le certificat de l'instance OVH Cloud DB est AUTO-SIGNE (DEPTH_ZERO_SELF_SIGNED_CERT), les migrations ont echoue

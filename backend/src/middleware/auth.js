@@ -418,7 +418,20 @@ const verifyMfaToken = (token, actorType) => {
   return payload;
 };
 
+// Audit 2026-12-03 (confidentialité, constat 3) : les secrets TOTP sont stockés chiffrés (AES-256-GCM,
+// CONFIG_ENCRYPTION_KEY, préfixe enc:v1:). sealMfaSecret à l'écriture, openMfaSecret à la lecture ; une valeur
+// héritée en clair reste acceptée jusqu'au passage de scripts/encrypt-mfa-secrets.js.
+const secretsBox = require('../config/secrets');
+const MFA_ENC_PREFIX = 'enc:v1:';
+const sealMfaSecret = (plain) => (plain && typeof secretsBox.encrypt === 'function' ? secretsBox.encrypt(String(plain)) : plain);
+const openMfaSecret = (stored) => {
+  if (!stored || typeof stored !== 'string' || !stored.startsWith(MFA_ENC_PREFIX)) return stored; // valeur héritée en clair
+  try { return secretsBox.decrypt(stored); }
+  catch (e) { logger.error('auth: secret MFA illisible (clé de chiffrement absente ou changée)', { err: e.message }); return null; }
+};
 const verifyTotp = (secret, code) => {
+  secret = openMfaSecret(secret);
+  if (!secret) return false;
   if (!secret || code === undefined || code === null) return false;
   const token = String(code).replace(/\s/g, '');
   if (!/^\d{6,8}$/.test(token)) return false;
@@ -454,10 +467,10 @@ const beginTotpEnrollment = async ({ table, idCol, id, enabledCol = 'mfa_enabled
   }
   const enrollment = await buildTotpEnrollment({ label, issuer });
   if (active) {
-    await query(`UPDATE ${table} SET mfa_pending_secret=$1 WHERE ${idCol}=$2`, [enrollment.secret, id]);
+    await query(`UPDATE ${table} SET mfa_pending_secret=$1 WHERE ${idCol}=$2`, [sealMfaSecret(enrollment.secret), id]);
     return { status: 200, body: { ...enrollment, replacing: true, message: 'La 2FA actuelle reste active jusqu’à la vérification du nouveau code' } };
   }
-  await query(`UPDATE ${table} SET mfa_secret=$1, ${enabledCol}=FALSE, mfa_pending_secret=NULL WHERE ${idCol}=$2`, [enrollment.secret, id]);
+  await query(`UPDATE ${table} SET mfa_secret=$1, ${enabledCol}=FALSE, mfa_pending_secret=NULL WHERE ${idCol}=$2`, [sealMfaSecret(enrollment.secret), id]);
   return { status: 200, body: enrollment };
 };
 
@@ -495,7 +508,7 @@ module.exports = {
   issueSession, rotateRefresh, revokeRefreshToken, revokeAll,
   readRefreshToken, clearRefreshCookie, refreshCookieName, legacyWindowOpen,
   // 2FA
-  signMfaToken, verifyMfaToken, verifyTotp, buildTotpEnrollment, beginTotpEnrollment, completeTotpEnrollment,
+  signMfaToken, verifyMfaToken, verifyTotp, buildTotpEnrollment, beginTotpEnrollment, completeTotpEnrollment, sealMfaSecret, openMfaSecret,
   // divers
   generateTempPassword,
 };
