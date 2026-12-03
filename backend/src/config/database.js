@@ -29,7 +29,15 @@ const buildSslConfig = (env = process.env) => {
     logger.warn('PostgreSQL TLS: DB_SSL_REJECT_UNAUTHORIZED=false — certificat serveur NON vérifié (mode non sûr, à retirer : fournir DB_SSL_CA ou DB_SSL_CA_FILE)');
     return { ssl: { rejectUnauthorized: false, ...(ca ? { ca } : {}) }, mode: 'insecure' };
   }
-  const ssl = { rejectUnauthorized: true, ...(ca ? { ca } : {}), ...(env.DB_SSL_SERVERNAME ? { servername: env.DB_SSL_SERVERNAME } : {}) };
+  const ssl = { rejectUnauthorized: true, ...(ca ? { ca } : {}) };
+  if (env.DB_SSL_SERVERNAME) {
+    // 2026-12-03 : le pilote pg remplace `servername` par DB_HOST des que celui-ci n'est pas une IP (connection.js,
+    // SNI) ; la verification d'identite doit donc etre imposee explicitement sur le nom attendu (OVH Web Cloud DB :
+    // certificat auto-signe CN=<instance>, joint sous <instance>.eu.clouddb.ovh.net).
+    const expected = String(env.DB_SSL_SERVERNAME).trim();
+    ssl.servername = expected;
+    ssl.checkServerIdentity = (_host, cert) => require('tls').checkServerIdentity(expected, cert);
+  }
   return { ssl, mode: ca ? 'verify-ca' : 'verify-system' };
 };
 const sslConfig = buildSslConfig();

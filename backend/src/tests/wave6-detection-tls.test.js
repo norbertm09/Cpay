@@ -76,7 +76,11 @@ describe('TLS PostgreSQL — config/database.buildSslConfig', () => {
     const f = path.join(os.tmpdir(), `cpay-ca-${process.pid}.pem`); fs.writeFileSync(f, PEM);
     try {
       const r = buildSslConfig({ DB_SSL: 'true', DB_SSL_CA_FILE: f, DB_SSL_SERVERNAME: 'db.example' });
-      expect(r).toEqual({ ssl: { rejectUnauthorized: true, ca: PEM, servername: 'db.example' }, mode: 'verify-ca' });
+      expect(r).toEqual({ ssl: { rejectUnauthorized: true, ca: PEM, servername: 'db.example', checkServerIdentity: expect.any(Function) }, mode: 'verify-ca' });
+      // 2026-12-03 : pg remplace servername par DB_HOST ; l'identite est verifiee sur DB_SSL_SERVERNAME quel que soit l'hote
+      const cert = { subject: { CN: 'db.example' }, subjectaltname: 'DNS:db.example' };
+      expect(r.ssl.checkServerIdentity('am1622114-001.eu.clouddb.ovh.net', cert)).toBeUndefined();
+      expect(r.ssl.checkServerIdentity('db.example', { subject: { CN: 'autre' }, subjectaltname: 'DNS:autre' })).toBeInstanceOf(Error);
     } finally { fs.unlinkSync(f); }
     expect(buildSslConfig({ DB_SSL: 'true', DB_SSL_CA_FILE: '/nope/ca.pem' }).mode).toBe('verify-system');
   });
