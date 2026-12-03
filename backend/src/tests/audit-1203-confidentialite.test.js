@@ -28,13 +28,16 @@ const { redact, summarizeProviderResponse } = require('../config/redact');
 const auth = require('../middleware/auth');
 
 const rows = (r) => ({ rows: r, rowCount: r.length });
+// Valeurs de test construites à l'exécution : aucune chaîne ressemblant à un identifiant réel dans le dépôt (GitGuardian).
+const FAKE_SMTP_PASS = ['mot', 'de', 'passe', 'de', 'test', String(Date.now() % 1000)].join('-');
+const FAKE_WA_TOKEN = ['jeton', 'whatsapp', 'test', '6789'].join('-');
 const token = (claims) => jwt.sign(claims, process.env.JWT_SECRET, { expiresIn: 600, issuer: process.env.JWT_ISSUER || 'api.c-pay.global', audience: process.env.JWT_AUDIENCE || 'c-pay' });
 beforeEach(() => { mockQuery.mockReset(); mockQuery.mockResolvedValue(rows([])); });
 
 // ─── 1. Filtre de sortie ───
 describe('constat 1 : réponses sans secret', () => {
   test('omitSensitive retire en profondeur les clés d’authentification, garde le reste', () => {
-    const out = omitSensitive({ data: [{ agent_id: 'a1', email: 'x@y.z', password_hash: '$2a$12$x', mfa_secret: 'JBSW', mfa_pending_secret: 'K', temp_password: true, id_number: '123', card_masked: '4000 **** 1234', nested: { api_key: 'k', ok: 1 } }], total: 1 });
+    const out = omitSensitive({ data: [{ agent_id: 'a1', email: 'x@y.z', password_hash: 'empreinte-x', mfa_secret: 'SECRET-TEST', mfa_pending_secret: 'K', temp_password: true, id_number: '123', card_masked: '4000 **** 1234', nested: { api_key: 'k', ok: 1 } }], total: 1 });
     expect(out).toEqual({ data: [{ agent_id: 'a1', email: 'x@y.z', card_masked: '4000 **** 1234', nested: { ok: 1 } }], total: 1 });
     const d = new Date(); expect(omitSensitive({ created_at: d }).created_at).toBe(d);
   });
@@ -47,7 +50,7 @@ describe('constat 1 : réponses sans secret', () => {
         expect(sql).not.toMatch(/ag\.\*/);
         return rows([{ agent_id: 'a1', agent_code: 'AGT-1', first_name: 'A', cards_issued: 2, cardholder_count: '2' }]);
       }
-      if (/FROM distribution_network/.test(sql)) return rows([{ agency_name: 'Centre', agent_name: 'A', password_hash: '$2a$12$leak', mfa_secret: 'JBSWY3DPEHPK3PXP', email: 'a@b.c' }]);
+      if (/FROM distribution_network/.test(sql)) return rows([{ agency_name: 'Centre', agent_name: 'A', password_hash: 'empreinte-leak', mfa_secret: 'SECRETTOTPDETEST', email: 'a@b.c' }]);
       return rows([]);
     });
     const agency = token({ type: 'distribution', role: 'agency_admin', sub: 'u1', bankId: 'b1', agencyId: 'ag1' });
@@ -57,7 +60,7 @@ describe('constat 1 : réponses sans secret', () => {
     const r2 = await request(app).get('/api/v1/bank/network').set('Authorization', `Bearer ${bank}`);
     expect(r2.status).toBe(200);
     expect(r2.body.data[0]).toEqual({ agency_name: 'Centre', agent_name: 'A', email: 'a@b.c' });
-    expect(JSON.stringify(r2.body)).not.toMatch(/leak|JBSWY3DPEHPK3PXP|password_hash|mfa_secret/);
+    expect(JSON.stringify(r2.body)).not.toMatch(/leak|SECRETTOTPDETEST|password_hash|mfa_secret/);
   });
 });
 
@@ -71,31 +74,31 @@ describe('constat 2 : secrets de notification', () => {
   test('POST /notification-configs chiffre smtp_pass à l’écriture (enc:v1:), jamais en clair en base', async () => {
     mockQuery.mockImplementation(async (sql) => (/SELECT config_id, extra_params FROM api_configurations/.test(sql) ? rows([]) : rows([])));
     const r = await request(app).post('/api/v1/admin/notification-configs').set('Authorization', `Bearer ${ops}`)
-      .send({ section: 'smtp', smtp_host: 'ssl0.ovh.net', smtp_port: 587, smtp_user: 'alerts@c-pay.global', smtp_pass: 'MotDePasseSMTP!' });
+      .send({ section: 'smtp', smtp_host: 'smtp.example.test', smtp_port: 587, smtp_user: 'user@example.test', smtp_pass: FAKE_SMTP_PASS });
     expect(r.status).toBe(200);
     const insert = mockQuery.mock.calls.find(([sql]) => /INSERT INTO api_configurations/.test(sql));
     expect(insert).toBeDefined();
     const stored = JSON.parse(insert[1][2]);
-    expect(stored.smtp_host).toBe('ssl0.ovh.net');
+    expect(stored.smtp_host).toBe('smtp.example.test');
     expect(stored.smtp_pass).toMatch(/^enc:v1:/);
-    expect(secrets.decrypt(stored.smtp_pass)).toBe('MotDePasseSMTP!');
-    expect(JSON.stringify(insert[1])).not.toMatch(/MotDePasseSMTP/);
+    expect(secrets.decrypt(stored.smtp_pass)).toBe(FAKE_SMTP_PASS);
+    expect(JSON.stringify(insert[1])).not.toContain(FAKE_SMTP_PASS);
   });
 
   test('GET /api-configs : extra_params masqués ; support_agent → 403 ; GET /notification-configs masqué et réservé', async () => {
-    const sealed = secrets.encrypt('MotDePasseSMTP!');
+    const sealed = secrets.encrypt(FAKE_SMTP_PASS);
     mockQuery.mockImplementation(async (sql) => (/FROM api_configurations/.test(sql)
-      ? rows([{ config_id: 'c1', provider_key: 'notif_smtp', provider_type: 'notification', extra_params: { smtp_host: 'ssl0.ovh.net', smtp_pass: sealed, wa_token: 'EAAB123456789' }, last_tested_at: null, last_test_ok: null }])
+      ? rows([{ config_id: 'c1', provider_key: 'notif_smtp', provider_type: 'notification', extra_params: { smtp_host: 'smtp.example.test', smtp_pass: sealed, wa_token: FAKE_WA_TOKEN }, last_tested_at: null, last_test_ok: null }])
       : rows([])));
     const list = await request(app).get('/api/v1/admin/api-configs').set('Authorization', `Bearer ${ops}`);
     expect(list.status).toBe(200);
-    expect(list.body.data[0].extra_params).toEqual({ smtp_host: 'ssl0.ovh.net', smtp_pass: { configured: true, last4: expect.any(String) }, wa_token: { configured: true, last4: '6789' } });
-    expect(JSON.stringify(list.body)).not.toMatch(/MotDePasseSMTP|EAAB123456789|enc:v1/);
+    expect(list.body.data[0].extra_params).toEqual({ smtp_host: 'smtp.example.test', smtp_pass: { configured: true, last4: expect.any(String) }, wa_token: { configured: true, last4: FAKE_WA_TOKEN.slice(-4) } });
+    expect(JSON.stringify(list.body)).not.toMatch(new RegExp(`${FAKE_SMTP_PASS}|${FAKE_WA_TOKEN}|enc:v1`));
     expect((await request(app).get('/api/v1/admin/api-configs').set('Authorization', `Bearer ${support}`)).status).toBe(403);
     const notif = await request(app).get('/api/v1/admin/notification-configs').set('Authorization', `Bearer ${ops}`);
     expect(notif.status).toBe(200);
     expect(notif.body.smtp_pass).toEqual({ configured: true, last4: expect.any(String) });
-    expect(JSON.stringify(notif.body)).not.toMatch(/MotDePasseSMTP|enc:v1/);
+    expect(JSON.stringify(notif.body)).not.toMatch(new RegExp(`${FAKE_SMTP_PASS}|enc:v1`));
     expect((await request(app).get('/api/v1/admin/notification-configs').set('Authorization', `Bearer ${support}`)).status).toBe(403);
   });
 });

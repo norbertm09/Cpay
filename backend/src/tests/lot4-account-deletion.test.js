@@ -53,8 +53,8 @@ beforeEach(async () => {
   jest.clearAllMocks();
   await mockPg.exec('TRUNCATE merchants, merchant_users, merchant_api_keys, bank_accounts, transactions, merchant_transfers, settlement_batches, account_deletion_requests');
   await sql(`INSERT INTO merchants(merchant_id,country,business_name,email,phone,rccm,cash_wallet_phone,webhook_url,webhook_secret) VALUES($1,'CG','Boutique Pilote','owner@example.test','+242061234567','CG-BZV-2024-B-1234','+242061234567','https://shop.example/hook','whsec')`, [M]);
-  await sql(`INSERT INTO merchant_users(user_id,merchant_id,email,phone,first_name,last_name,password_hash,mfa_enabled,mfa_secret,role) VALUES($1,$2,'owner@example.test','+242061234567','Jean','Moukala','$2a$12$hash',true,'JBSWY3DPEHPK3PXP','owner')`, [U, M]);
-  await sql(`INSERT INTO merchant_api_keys(merchant_id,key_name,api_key,api_secret) VALUES($1,'caisse','pk_live_1234','enc:v1:x:y:z')`, [M]);
+  await sql(`INSERT INTO merchant_users(user_id,merchant_id,email,phone,first_name,last_name,password_hash,mfa_enabled,mfa_secret,role) VALUES($1,$2,'owner@example.test','+242061234567','Jean','Moukala','empreinte-de-test',true,'SECRETTOTPDETEST','owner')`, [U, M]);
+  await sql(`INSERT INTO merchant_api_keys(merchant_id,key_name,api_key,api_secret) VALUES($1,'caisse','cle-de-test-1234','secret-de-test')`, [M]);
   await sql(`INSERT INTO bank_accounts(owner_type,owner_id,account_number,account_name,iban) VALUES('merchant',$1,'30001234567890','Boutique Pilote SARL','CG39300012345678901234567')`, [M]);
   await sql(`INSERT INTO transactions(merchant_id,type,amount,status,net_amount,fee_amount) VALUES($1,'collect',10000,'authorized',9850,150)`, [M]);
   jest.spyOn(cash, 'verifyStepUp').mockResolvedValue({ ok: true });
