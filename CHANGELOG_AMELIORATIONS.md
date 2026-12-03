@@ -1,5 +1,12 @@
 # Changelog - ameliorations integrees
 
+## 2.7.3-db-ssl-servername (2026-12-03) — DB_SSL_SERVERNAME effectif avec un nom d'hote
+* Le pilote pg remplace `servername` par DB_HOST (SNI) des que l'hote n'est pas une IP : la variable n'agissait
+  jamais avec `<instance>.eu.clouddb.ovh.net` (certificat OVH Web Cloud DB auto-signe CN=<instance>,
+  ERR_TLS_CERT_ALTNAME_INVALID constate le 3 decembre). `buildSslConfig` impose desormais `checkServerIdentity` sur
+  le nom attendu ; test ; LOT-0 § 4 : extraction du certificat par `openssl s_client` (aucun telechargement propose
+  par l'offre).
+
 ## 2.7.3-confidentialite-1203 (2026-12-03) — audit confidentialite du 3 decembre (6 constats)
 * Reponses des portails de distribution sans empreinte de mot de passe ni secret MFA : colonnes explicites + filtre de
   sortie `omitSensitive` sur les quatre routeurs (vues comprises).

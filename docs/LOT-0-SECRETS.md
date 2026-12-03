@@ -96,6 +96,19 @@ déployer avant toute sauvegarde ou migration.
    publique). `openssl x509 -in /etc/cplus/postgres-ca.pem -noout -subject -enddate` doit répondre.
 3. `backend/.env` : `DB_SSL=true`, `DB_SSL_CA_FILE=/etc/cplus/postgres-ca.pem`, **supprimer**
    `DB_SSL_REJECT_UNAUTHORIZED`. Si `DB_HOST` est une IP ou un alias, ajouter `DB_SSL_SERVERNAME=<nom du certificat>`.
+   **Web Cloud DB (offre de la production)** : aucun certificat n'est proposé au téléchargement ; le serveur présente un
+   certificat auto-signé `CN=<instance>` (ex. `am1622114-001`) alors que l'hôte est `<instance>.eu.clouddb.ovh.net`.
+   Épingler ce certificat et déclarer le nom attendu :
+   ```sh
+   cd /opt/cplus && source scripts/lib/env.sh
+   H=$(read_env_var backend/.env DB_HOST); P=$(read_env_var backend/.env DB_PORT)
+   openssl s_client -starttls postgres -connect "$H:${P:-5432}" -showcerts </dev/null 2>/dev/null \
+     | awk '/BEGIN CERTIFICATE/,/END CERTIFICATE/' > /etc/cplus/postgres-ca.pem && chmod 644 /etc/cplus/postgres-ca.pem
+   openssl x509 -in /etc/cplus/postgres-ca.pem -noout -subject -enddate     # noter le CN et la date d'expiration
+   CPAY_SET_VALUE_FILE=<(printf '<CN>') ./scripts/rotate-secrets.sh set DB_SSL_SERVERNAME
+   ```
+   `deploy.sh` vérifie la connexion avant toute action ; à l'expiration du certificat (visible ci-dessus), refaire
+   l'extraction.
 4. `./scripts/deploy.sh --skip-backup --skip-migrations` : le journal affiche « CA PostgreSQL : /etc/cplus/postgres-ca.pem
    montee dans l'API » ; le démarrage de l'API ne doit plus montrer l'avertissement « certificat serveur NON vérifié ».
    En cas d'échec de connexion (CA erronée), `./scripts/deploy.sh --rollback` ne suffit pas : remettre l'ancien `.env`
