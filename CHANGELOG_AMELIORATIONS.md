@@ -1,5 +1,10 @@
 # Changelog - ameliorations integrees
 
+## 2.7.3-compose-run-flag (2026-12-03) — `docker compose run --no-build` inconnu sur le serveur
+* `check-backlog-hote.sh --db`, `check-go-live-cg.sh` et `rotate-secrets.sh db-password` : option `--no-build` retiree
+  (« unknown flag » avec la version de Compose du VPS, sections 2FA et go-live sautees le 3 decembre) ; le tag de
+  l'image en service exporte par `cpay_export_deployed_tag` suffit a eviter toute reconstruction.
+
 ## 2.7.3-db-ssl-servername (2026-12-03) — DB_SSL_SERVERNAME effectif avec un nom d'hote
 * Le pilote pg remplace `servername` par DB_HOST (SNI) des que l'hote n'est pas une IP : la variable n'agissait
   jamais avec `<instance>.eu.clouddb.ovh.net` (certificat OVH Web Cloud DB auto-signe CN=<instance>,
