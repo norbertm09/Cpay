@@ -4,6 +4,7 @@
  */
 'use strict';
 const https  = require('https');
+const { summarizeProviderResponse } = require('../../../config/redact'); // audit 2026-12-03 : jamais le corps opérateur complet
 const crypto = require('crypto');
 const logger = require('../../../config/logger');
 
@@ -63,7 +64,7 @@ const collectPayment = async ({ txnId, amount, currency, phone, config }) => {
     },
     { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Country': cc, 'X-Currency': currency }
   );
-  logger.info('AIRTEL RAW collectPayment', { txnId, rawBody: JSON.stringify(r.body || {}) });
+  logger.info('AIRTEL collectPayment', { txnId, response: summarizeProviderResponse(r) });
   if (uncertainHttp(r)) return uncertainResult(r, ref, { pending: true });
   const txStatus = String(r.body?.data?.transaction?.status || '').toUpperCase();
   const apiOk = r.body?.status?.success === true || String(r.body?.status?.code) === '200';
@@ -99,7 +100,7 @@ const sendPayout = async ({ txnId, amount, currency, phone, config, txType }) =>
     },
     { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Country': cc, 'X-Currency': currency }
   );
-  logger.info('AIRTEL RAW sendPayout', { txnId, rawBody: JSON.stringify(r.body || {}) });
+  logger.info('AIRTEL sendPayout', { txnId, response: summarizeProviderResponse(r) });
   if (uncertainHttp(r)) return uncertainResult(r, ref, { pending: false });
   const txStatus = String(r.body?.data?.transaction?.status || '').toUpperCase();
   const apiOk = r.body?.status?.success === true || String(r.body?.status?.code) === '200'
@@ -145,7 +146,7 @@ const queryTransaction = async ({ txId, currency, config }) => {
     '/standard/v1/payments/' + txId, null,
     { 'Authorization': `Bearer ${token}`, 'Accept': '*/*', 'X-Country': cc, 'X-Currency': currency }
   );
-  logger.info('AIRTEL RAW queryTransaction', { txId, rawBody: JSON.stringify(r.body || {}) });
+  logger.info('AIRTEL queryTransaction', { txId, response: summarizeProviderResponse(r) });
   const t = (r.body && r.body.data && r.body.data.transaction) || {};
   return {
     rawStatus: t.status,
@@ -165,7 +166,7 @@ const queryDisbursement = async ({ txId, currency, config }) => {
     '/standard/v3/disbursements/' + txId, null,
     { 'Authorization': `Bearer ${token}`, 'Accept': '*/*', 'X-Country': cc, 'X-Currency': currency }
   );
-  logger.info('AIRTEL RAW queryTransaction', { txId, rawBody: JSON.stringify(r.body || {}) });
+  logger.info('AIRTEL queryTransaction', { txId, response: summarizeProviderResponse(r) });
   const t = (r.body && r.body.data && r.body.data.transaction) || {};
   return {
     rawStatus: t.status,
