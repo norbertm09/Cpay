@@ -80,7 +80,8 @@ describe('TLS PostgreSQL — config/database.buildSslConfig', () => {
       // 2026-12-03 : pg remplace servername par DB_HOST ; l'identite est verifiee sur DB_SSL_SERVERNAME quel que soit l'hote
       const cert = { subject: { CN: 'db.example' }, subjectaltname: 'DNS:db.example' };
       expect(r.ssl.checkServerIdentity('am1622114-001.eu.clouddb.ovh.net', cert)).toBeUndefined();
-      expect(r.ssl.checkServerIdentity('db.example', { subject: { CN: 'autre' }, subjectaltname: 'DNS:autre' })).toBeInstanceOf(Error);
+      const refused = r.ssl.checkServerIdentity('db.example', { subject: { CN: 'autre' }, subjectaltname: 'DNS:autre' });
+      expect(refused && refused.code).toBe('ERR_TLS_CERT_ALTNAME_INVALID');
     } finally { fs.unlinkSync(f); }
     expect(buildSslConfig({ DB_SSL: 'true', DB_SSL_CA_FILE: '/nope/ca.pem' }).mode).toBe('verify-system');
   });
