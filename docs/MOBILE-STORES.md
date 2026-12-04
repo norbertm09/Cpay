@@ -52,8 +52,9 @@ dans le run que l'étape de signature n'affiche pas « non signés ». Avant cha
    (fournir un marchand de test sur la **production** pour l'examen Google).
 5. **Tests internes** : importer l'AAB de la GitHub Release, ajouter les testeurs par e-mail, lien d'opt-in.
    Puis **Tests fermés** pour les marchands pilotes, puis **Production** après le pilote.
-6. Chaque nouvelle version : `bump-version.sh`, tag, AAB de la release → Play Console. `versionCode` doit croître
-   (le `bump-version.sh` l'incrémente).
+6. Chaque nouvelle version : `bump-version.sh`, tag ; l'AAB est envoyé sur Google Play par `release.yml` (§ 1.9) ou,
+   sans compte de service, déposé à la main depuis la GitHub Release. `versionCode` doit croître (le `bump-version.sh`
+   l'incrémente).
 
 ### 1.5 Build de recette `staging` (lot 4)
 
@@ -132,6 +133,55 @@ Avant d'élargir la diffusion : `docs/ANDROID-PROTECTION-DONNEES.md` — `FLAG_S
 session après 5 min en arrière-plan / 10 min d'inactivité, cache Room scellé par le Keystore, exclusion totale des
 sauvegardes et transferts, presse-papiers et `logcat` assainis. La recette (§ 2 du document) se fait sur le build
 `staging` puis sur la release.
+
+### 1.9 Publication automatique sur Google Play (2026-12-04)
+
+`release.yml` (job `google-play`) envoie l'AAB signé sur Google Play à chaque tag, et `play-promote.yml` (Actions →
+« Google Play — promotion » → Run workflow) fait passer un `versionCode` déjà envoyé d'un canal à l'autre. Les deux
+utilisent `scripts/play-upload.sh` : API Android Publisher v3 appelée avec `curl`, jeton obtenu par un JWT signé
+localement (`openssl`), aucune action tierce, aucun secret affiché. Testé en CI contre un faux serveur
+(`scripts/tests/play-upload.test.sh`).
+
+**Mise en place (une fois, 15 minutes)**
+
+1. Google Cloud Console (n'importe quel projet, par ex. `c-pay-play`) → **API et services** → activer
+   « Google Play Android Developer API ».
+2. **IAM → Comptes de service** → créer `play-release` (aucun rôle Cloud nécessaire) → **Clés** → ajouter une clé JSON →
+   télécharger.
+3. Play Console → **Utilisateurs et autorisations** → Inviter un utilisateur → l'adresse du compte de service
+   (`play-release@<projet>.iam.gserviceaccount.com`) → autorisations sur l'application C-Pay : « Publier dans les
+   canaux de test », « Gérer les tests », et « Publier en production » si la promotion automatique vers la
+   production est voulue. (Si la console réclame un projet Cloud associé : Paramètres → Accès à l'API → associer le
+   projet de l'étape 1.)
+4. GitHub → Settings → Secrets → Actions → `PLAY_SERVICE_ACCOUNT_JSON` = **contenu** du fichier JSON (coller tel
+   quel). Supprimer ensuite le fichier du poste ; il se régénère depuis Cloud Console au besoin.
+5. Variables du dépôt (Settings → Variables → Actions), facultatives :
+
+   | Variable | Défaut | Rôle |
+   |---|---|---|
+   | `PLAY_TRACK` | `internal` | canal visé par chaque release : `internal`, `alpha` (tests fermés), `beta`, `production`, ou le nom d'un canal fermé |
+   | `PLAY_RELEASE_STATUS` | `completed` | `draft` tant que l'application n'a jamais été publiée depuis la console (seul statut accepté par l'API) ; `inProgress` pour un déploiement progressif |
+   | `PLAY_USER_FRACTION` | *(vide)* | fraction pour `inProgress` (`0.1` = 10 %) |
+
+6. Recette : pousser un tag, vérifier dans le run le job « Google Play (internal) » puis dans la console que la
+   version apparaît sur le canal. Sans secret, le job avertit et ne bloque rien.
+
+**Production contrôlée (pilote)**
+
+- Chaque tag envoie la version en **tests internes** (`PLAY_TRACK=internal`) : vérification sur les appareils de
+  l'équipe.
+- Promotion vers les marchands pilotes : workflow « Google Play — promotion », `version_code` = celui de la release
+  (`versionCode` de `android/app/build.gradle`, 5 pour 2.7.3), `track = alpha` (tests fermés, liste de testeurs
+  gérée dans la console) ou `track = production` avec `status = inProgress` et `user_fraction = 0.1` (10 % des
+  installations, Google Play choisit les appareils). Montée en charge : relancer avec `0.5`, puis `completed`.
+- Retour arrière : `status = halted` suspend le déploiement progressif ; une version déjà à 100 % ne se retire pas,
+  on publie un correctif (`bump-version.sh`, tag).
+- Notes de version affichées sur le Play Store : `android/play/release-notes/fr-FR/default.txt`, ou
+  `android/play/release-notes/fr-FR/<version>.txt` pour une version précise (500 caractères max, pas de Markdown).
+
+**Ce que l'automatisation ne fait pas** : fiche du magasin, questionnaires (sécurité des données, classification),
+captures, identifiants de test pour l'examen Google — à tenir à jour dans la console (§ 1.4). La première publication
+en production de l'application reste une action manuelle dans la console (examen Google de quelques jours).
 
 ## 2. Expo → App Store (iOS)
 

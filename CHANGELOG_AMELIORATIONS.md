@@ -1,5 +1,20 @@
 # Changelog - ameliorations integrees
 
+## 2.7.3 (2026-12-04) — version de publication (Android securisee pour la production controlee, publication Google Play automatisee)
+Version taguee `v2.7.3` : regroupe les lots `2.7.3-*` ci-dessous, livres sur `main` entre le 13 novembre et le 4 decembre.
+* Android marchand (versionCode 5) : protection des donnees sur l'appareil — `FLAG_SECURE` sur toutes les fenetres,
+  verrou de session apres 5 min en arriere-plan ou 10 min d'inactivite, cache Room scelle par le Keystore, exclusion
+  des sauvegardes et transferts d'appareil, presse-papiers et journaux assainis (`docs/ANDROID-PROTECTION-DONNEES.md`).
+* Publication Google Play : `release.yml` envoie l'AAB signe sur le canal choisi (`PLAY_TRACK`, `PLAY_RELEASE_STATUS`,
+  `PLAY_USER_FRACTION`) via `scripts/play-upload.sh` (API Android Publisher, compte de service, sans action tierce) ;
+  `play-promote.yml` promeut un `versionCode` d'un canal a l'autre (tests internes → fermes → production progressive).
+* Confidentialite (audit du 3 decembre) : reponses des portails de distribution sans empreinte ni secret MFA, secrets de
+  notification et TOTP chiffres au repos, purge effective des comptes supprimes a J+30, sessions des portails et de
+  l'app Expo liees a une epoque.
+* Exploitation : lot 0 secrets (`rotate-secrets.sh`, cle de lecture GitHub, CA PostgreSQL epinglee et
+  `DB_SSL_SERVERNAME` effectif), role PostgreSQL lecture seule pour l'exporter, go / no-go Congo-Brazzaville et
+  assistant virtuel, etat du backlog hote en une commande, test de connexion PostgreSQL avant sauvegarde/migrations.
+
 ## 2.7.3-android-protection-donnees (2026-12-04) — app marchande : aucune donnee ne sort par l'appareil
 * `FLAG_SECURE` sur toutes les fenetres des builds release/staging (AppLock) : plus de capture, d'apercu ni de diffusion
   d'ecran, y compris porteur, inscription, appairage, changement de mot de passe.

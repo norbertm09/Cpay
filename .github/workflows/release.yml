@@ -5,6 +5,7 @@
 #   3. reconstruit les archives SDK Android / plugin WooCommerce
 #   4. cree la GitHub Release (corps = section du CHANGELOG) avec APK/AAB/zips/SHA256SUMS
 #   5. lance deploy.yml sur le tag (le deploiement attend l'approbation de l'environnement production)
+#   6. envoie l'AAB signe sur Google Play (job google-play, canal PLAY_TRACK) si le secret PLAY_SERVICE_ACCOUNT_JSON existe
 name: Release
 
 on:
@@ -139,6 +140,51 @@ jobs:
           path: release-android/*
           retention-days: 30
           if-no-files-found: error
+
+
+  # ────────────────────────────────────────────────────────────────
+  # Publication Google Play (2026-12-04) : API Android Publisher par scripts/play-upload.sh (compte de service, aucune
+  # action tierce). Variables du depot (Settings → Variables) : PLAY_TRACK (internal | alpha | beta | production | canal
+  # ferme), PLAY_RELEASE_STATUS (completed | inProgress | draft), PLAY_USER_FRACTION (deploiement progressif, ex. 0.1).
+  # Sans le secret PLAY_SERVICE_ACCOUNT_JSON : avertissement, l'AAB reste a deposer a la main (docs/MOBILE-STORES.md § 1.9).
+  google-play:
+    name: Google Play (${{ vars.PLAY_TRACK || 'internal' }})
+    needs: [verify, android]
+    if: needs.android.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-release
+          path: assets
+      - name: Compte de service present ?
+        id: sa
+        env:
+          SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::warning::secret PLAY_SERVICE_ACCOUNT_JSON absent : AAB non envoye a Google Play — le deposer a la main depuis la GitHub Release (docs/MOBILE-STORES.md § 1.9)"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Envoi de l'AAB sur le canal ${{ vars.PLAY_TRACK || 'internal' }}
+        if: steps.sa.outputs.skip != 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+          PLAY_RELEASE_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          PLAY_USER_FRACTION: ${{ vars.PLAY_USER_FRACTION }}
+        run: |
+          set -eu
+          NOTES=android/play/release-notes/fr-FR/default.txt
+          [ -s "android/play/release-notes/fr-FR/$VERSION.txt" ] && NOTES="android/play/release-notes/fr-FR/$VERSION.txt"
+          bash scripts/play-upload.sh upload "assets/cpay-$VERSION.aab" \
+            --track "$PLAY_TRACK" --status "$PLAY_RELEASE_STATUS" ${PLAY_USER_FRACTION:+--fraction "$PLAY_USER_FRACTION"} \
+            --notes "$NOTES" --lang fr-FR
+          echo "## Google Play" >> "$GITHUB_STEP_SUMMARY"
+          echo "AAB \`cpay-$VERSION.aab\` envoye sur le canal **$PLAY_TRACK** (statut $PLAY_RELEASE_STATUS${PLAY_USER_FRACTION:+, fraction $PLAY_USER_FRACTION})." >> "$GITHUB_STEP_SUMMARY"
 
   # ────────────────────────────────────────────────────────────────
   archives:

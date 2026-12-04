@@ -15,7 +15,8 @@ branche wave-N ── PR ──▶ main ── tag vX.Y.Z ──▶ release.yml 
 | Workflow | Déclencheur | Rôle |
 |----------|-------------|------|
 | `ci.yml` | `pull_request`, `push` sur `main`, `develop` et `wave-*` | Qualité : backend (syntaxe, jest, audit, migrations sur PostgreSQL 16), build des 7 portails, vitrine, PHP, SDK JS, Expo, Android debug + staging, images Docker (API démarrée, `/health`), `docker compose config`, `nginx -t`, alertes Prometheus (promtool), cohérence des versions. |
-| `release.yml` | push d'un tag `vX.Y.Z` | Vérifie `VERSION` = tag, tests backend, APK/AAB release (signés si secrets), archives SDK/plugin, **GitHub Release** avec la section du changelog, puis lance `deploy.yml` sur le tag. |
+| `release.yml` | push d'un tag `vX.Y.Z` | Vérifie `VERSION` = tag, tests backend, APK/AAB release (signés si secrets), archives SDK/plugin, **GitHub Release** avec la section du changelog, lance `deploy.yml` sur le tag, envoie l'AAB sur **Google Play** (canal `PLAY_TRACK`, secret `PLAY_SERVICE_ACCOUNT_JSON`). |
+| `play-promote.yml` | `workflow_dispatch` (version_code, track, status, user_fraction, notes) | Promotion d'une version Android déjà envoyée d'un canal Google Play à l'autre (`scripts/play-upload.sh promote`), `docs/MOBILE-STORES.md` § 1.9. |
 | `deploy.yml` | `workflow_dispatch` (ref, skip_backup), `release: published`, ou lancé par `release.yml` | SSH vers OVH : `git checkout --detach <ref>` puis `./scripts/deploy.sh` ; smoke test HTTPS depuis le runner. Protégé par l'environnement GitHub `production`. |
 
 Les runs CI superflus sont annulés (`concurrency` par branche/PR) ; un déploiement n'est jamais annulé ni
@@ -75,6 +76,7 @@ Durée typique : les jobs sont parallèles ; le plus long est `android` (≈ 6-8
 | `OVH_SSH_KEY` | oui | Clé privée OpenSSH (ed25519 recommandé) dédiée au déploiement ; la clé publique dans `~/.ssh/authorized_keys` du serveur. |
 | `OVH_KNOWN_HOSTS` | recommandé | Sortie de `ssh-keyscan -p <port> <host>` (ou `ssh root@<host> 'echo <host> $(cut -d" " -f1-2 /etc/ssh/ssh_host_ed25519_key.pub)'`) ; **à mettre à jour à chaque changement de serveur** ; sans lui, l'empreinte est acceptée au premier contact (avertissement dans le run). |
 | `ANDROID_KEYSTORE_BASE64` | non | `base64 -w0 release.jks` — signature des APK/AAB de release. |
+| `PLAY_SERVICE_ACCOUNT_JSON` | non | JSON du compte de service Google Cloud autorisé dans la Play Console — envoi de l'AAB signé par `release.yml` et promotions par `play-promote.yml` (`docs/MOBILE-STORES.md` § 1.9). Absent : avertissement, dépôt manuel. Variables associées : `PLAY_TRACK`, `PLAY_RELEASE_STATUS`, `PLAY_USER_FRACTION`. |
 | `ANDROID_KEYSTORE_PASSWORD` | non | Mot de passe du keystore. |
 | `ANDROID_KEY_ALIAS` | non | Alias de la clé. |
 | `ANDROID_KEY_PASSWORD` | non | Mot de passe de la clé. |
