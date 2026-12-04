@@ -159,6 +159,7 @@ export const merchantsApi = {
   // Lot 4/7 : demandes de suppression de compte (super_admin, ops_admin) — status = pending | processed | rejected | cancelled | all
   deletionRequests: (params) => api.get('/account-deletion-requests', { params }),
   processDeletion: (id, data) => api.patch(`/account-deletion-requests/${id}`, data),
+  purgeDeletion: (id, data) => api.post(`/account-deletion-requests/${id}/purge`, data || {}),   // audit 2026-12-03 : effacement distinct de la fermeture
 };
 
 // Utilisateurs marchands (merchant_users) et réinitialisation (vague 3).

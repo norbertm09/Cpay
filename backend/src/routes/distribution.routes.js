@@ -3,6 +3,10 @@ const express = require('express');
 const bcrypt  = require('bcryptjs');
 const { randomUUID: uuidv4 } = require('crypto');   // ex-uuid v4 (ESM-only depuis uuid 13)
 const { query, withTransaction } = require('../config/database');
+// Audit 2026-12-03 (confidentialité, constat 1) : aucune réponse de ces routeurs ne sort d'empreinte de mot de passe,
+// de secret MFA, de numéro de pièce ni de PAN — filtre de sortie systématique (vues et SELECT * compris) en plus des
+// colonnes explicites ci-dessous.
+const { filterResponses } = require('../middleware/response-filter');
 
 // WAVE-2 : auth unique (audit §1.1). L'ancien `makeAuth(['admin'])` exigeait
 // role='admin' qu'aucun JWT admin ne porte (audit §1 : /admin/distribution/*
@@ -21,6 +25,7 @@ const adminRouter      = express.Router();
 const bankRouter       = express.Router();
 const agencyRouter     = express.Router();
 const agentPortalRouter = express.Router();
+for (const r of [adminRouter, bankRouter, agencyRouter, agentPortalRouter]) r.use(filterResponses());
 
 // Session distribution : access 15 min (etait 8 h) + refresh opaque en cookie
 // cp_rt_<portal> (path /api/v1/<portal>/auth). Le JSON conserve access_token
@@ -136,7 +141,7 @@ agencyRouter.get('/dashboard', agencyAuth, async (req,res) => {
   catch(err){ res.status(500).json({error:err.message}); }
 });
 agencyRouter.get('/agents', agencyAuth, async (req,res) => {
-  try { const r=await query(`SELECT ag.*,COUNT(ch.cardholder_id) as cardholder_count FROM distribution_agents ag LEFT JOIN cardholders ch ON ch.agent_id=ag.agent_id WHERE ag.agency_id=$1 GROUP BY ag.agent_id ORDER BY ag.created_at DESC`,[req.user.agencyId]); res.json({data:r.rows}); }
+  try { const r=await query(`SELECT ag.agent_id,ag.agency_id,ag.bank_id,ag.agent_code,ag.first_name,ag.last_name,ag.phone,ag.email,ag.commission_rate,ag.cards_limit,ag.cards_issued,ag.created_at,COUNT(ch.cardholder_id) as cardholder_count FROM distribution_agents ag LEFT JOIN cardholders ch ON ch.agent_id=ag.agent_id WHERE ag.agency_id=$1 GROUP BY ag.agent_id ORDER BY ag.created_at DESC`,[req.user.agencyId]); res.json({data:r.rows}); }
   catch(err){ res.status(500).json({error:err.message}); }
 });
 agencyRouter.post('/agents', agencyAuth, async (req,res) => {
@@ -173,7 +178,7 @@ agentPortalRouter.get('/dashboard', agentAuth, async (req,res) => {
   catch(err){ res.status(500).json({error:err.message}); }
 });
 agentPortalRouter.get('/cardholders', agentAuth, async (req,res) => {
-  try { const r=await query(`SELECT ch.*,vc.card_masked,vc.balance,vc.status as card_status FROM cardholders ch LEFT JOIN virtual_cards vc ON vc.card_id=ch.card_id WHERE ch.agent_id=$1 ORDER BY ch.created_at DESC LIMIT 50`,[req.user.agentId]); res.json({data:r.rows}); }
+  try { const r=await query(`SELECT ch.cardholder_id,ch.card_id,ch.first_name,ch.last_name,ch.phone,ch.email,ch.country,ch.kyc_level,ch.agent_id,ch.agency_id,ch.bank_id,ch.created_at,vc.card_masked,vc.balance,vc.status as card_status FROM cardholders ch LEFT JOIN virtual_cards vc ON vc.card_id=ch.card_id WHERE ch.agent_id=$1 ORDER BY ch.created_at DESC LIMIT 50`,[req.user.agentId]); res.json({data:r.rows}); }
   catch(err){ res.status(500).json({error:err.message}); }
 });
 agentPortalRouter.post('/cardholders', agentAuth, async (req,res) => {

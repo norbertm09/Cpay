@@ -36,20 +36,26 @@ const first = async (...a) => (await sql(...a)).rows[0];
 beforeAll(async () => {
   mockPg = new PGlite();
   await mockPg.exec(`
-    CREATE TABLE merchants(merchant_id uuid PRIMARY KEY, country text, currency text DEFAULT 'XAF', business_name text, email text, merchant_status text DEFAULT 'active', kyb_level int DEFAULT 2, updated_at timestamptz);
-    CREATE TABLE merchant_users(user_id uuid PRIMARY KEY, merchant_id uuid, email text, role text DEFAULT 'owner', is_active boolean DEFAULT true, updated_at timestamptz);
+    CREATE TABLE merchants(merchant_id uuid PRIMARY KEY, country text, currency text DEFAULT 'XAF', business_name text, email text, phone text, merchant_status text DEFAULT 'active', kyb_level int DEFAULT 2,
+      settlement_account text, settlement_provider text, cash_wallet_phone text, cash_wallet_operator text, cash_wallet_verified_at timestamptz, webhook_url text, webhook_secret text, rccm text, updated_at timestamptz);
+    CREATE TABLE merchant_users(user_id uuid PRIMARY KEY, merchant_id uuid, email text, phone text, first_name text, last_name text, password_hash text, mfa_enabled boolean DEFAULT false, mfa_secret text, mfa_pending_secret text, role text DEFAULT 'owner', is_active boolean DEFAULT true, updated_at timestamptz);
+    CREATE TABLE merchant_api_keys(key_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), merchant_id uuid, key_name text, api_key text, api_secret text, is_active boolean DEFAULT true, updated_at timestamptz);
+    CREATE TABLE bank_accounts(account_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), owner_type text, owner_id uuid, account_number text, account_name text, iban text, status text DEFAULT 'verified', updated_at timestamptz);
     CREATE TABLE transactions(transaction_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), merchant_id uuid, type text, amount numeric, currency text DEFAULT 'XAF', status text, net_amount numeric, fee_amount numeric, settlement_batch_id uuid, settlement_status text);
     CREATE TABLE merchant_transfers(transfer_id uuid PRIMARY KEY DEFAULT gen_random_uuid(), merchant_id uuid, direction text, status text, amount numeric, currency text DEFAULT 'XAF');
     CREATE TABLE settlement_batches(merchant_id uuid, currency text, total_net numeric);
   `);
   await mockPg.exec(require('fs').readFileSync(require('path').join(__dirname, '../../database/014_account_deletion_requests.sql'), 'utf8'));
+  await mockPg.exec(require('fs').readFileSync(require('path').join(__dirname, '../../database/016_confidentialite_1203.sql'), 'utf8')); // purge (audit 2026-12-03)
 }, 60000);
 afterAll(async () => { await mockPg.close(); });
 beforeEach(async () => {
   jest.clearAllMocks();
-  await mockPg.exec('TRUNCATE merchants, merchant_users, transactions, merchant_transfers, settlement_batches, account_deletion_requests');
-  await sql(`INSERT INTO merchants(merchant_id,country,business_name,email) VALUES($1,'CG','Boutique Pilote','owner@example.test')`, [M]);
-  await sql(`INSERT INTO merchant_users(user_id,merchant_id,email,role) VALUES($1,$2,'owner@example.test','owner')`, [U, M]);
+  await mockPg.exec('TRUNCATE merchants, merchant_users, merchant_api_keys, bank_accounts, transactions, merchant_transfers, settlement_batches, account_deletion_requests');
+  await sql(`INSERT INTO merchants(merchant_id,country,business_name,email,phone,rccm,cash_wallet_phone,webhook_url,webhook_secret) VALUES($1,'CG','Boutique Pilote','owner@example.test','+242061234567','CG-BZV-2024-B-1234','+242061234567','https://shop.example/hook','whsec')`, [M]);
+  await sql(`INSERT INTO merchant_users(user_id,merchant_id,email,phone,first_name,last_name,password_hash,mfa_enabled,mfa_secret,role) VALUES($1,$2,'owner@example.test','+242061234567','Jean','Moukala','empreinte-de-test',true,'SECRETTOTPDETEST','owner')`, [U, M]);
+  await sql(`INSERT INTO merchant_api_keys(merchant_id,key_name,api_key,api_secret) VALUES($1,'caisse','cle-de-test-1234','secret-de-test')`, [M]);
+  await sql(`INSERT INTO bank_accounts(owner_type,owner_id,account_number,account_name,iban) VALUES('merchant',$1,'30001234567890','Boutique Pilote SARL','CG39300012345678901234567')`, [M]);
   await sql(`INSERT INTO transactions(merchant_id,type,amount,status,net_amount,fee_amount) VALUES($1,'collect',10000,'authorized',9850,150)`, [M]);
   jest.spyOn(cash, 'verifyStepUp').mockResolvedValue({ ok: true });
 });
@@ -138,5 +144,54 @@ describe('admin : liste et traitement des demandes', () => {
     await mockPg.exec(require('fs').readFileSync(require('path').join(__dirname, '../../database/014_account_deletion_requests.sql'), 'utf8'));
     await svc.requestDeletion({ merchantId: M, userId: U });
     await expect(sql(`INSERT INTO account_deletion_requests(merchant_id, retract_until) VALUES($1, NOW())`, [M])).rejects.toThrow(/idx_adr_one_pending|duplicate/);
+  });
+});
+
+// ─── Audit 2026-12-03 (confidentialité, constat 6) : effacement distinct de la fermeture ───
+describe('admin : purge (anonymisation) après fermeture', () => {
+  const secret = process.env.JWT_SECRET || 'dev_secret_change_in_production';
+  const token = (claims) => jwt.sign(claims, secret, { expiresIn: 600, issuer: process.env.JWT_ISSUER || 'api.c-pay.global', audience: process.env.JWT_AUDIENCE || 'c-pay' });
+  const ops = token({ type: 'admin', sub: ADMIN, role: 'ops_admin' });
+  const superAdmin = token({ type: 'admin', sub: ADMIN, role: 'super_admin' });
+  let app;
+  beforeAll(() => { app = express(); app.use(express.json()); app.use('/api/v1/admin', require('../routes/admin.routes')); });
+  const purge = (id, tok = ops, body = {}) => request(app).post(`/api/v1/admin/account-deletion-requests/${id}/purge`).set('Authorization', `Bearer ${tok}`).send(body);
+
+  test('refusée tant que la demande n’est pas fermée, puis pendant le délai ; forçable par super_admin', async () => {
+    const { request: req } = await svc.requestDeletion({ merchantId: M, userId: U, email: 'owner@example.test' });
+    expect((await purge(req.request_id)).status).toBe(409);
+    await request(app).patch(`/api/v1/admin/account-deletion-requests/${req.request_id}`).set('Authorization', `Bearer ${ops}`).send({ status: 'processed' });
+    const tooEarly = await purge(req.request_id);
+    expect(tooEarly.status).toBe(409); expect(tooEarly.body.code).toBe('PURGE_DELAY');
+    expect((await purge(req.request_id, ops, { force: true })).status).toBe(409);          // ops_admin ne force pas
+    const forced = await purge(req.request_id, superAdmin, { force: true });
+    expect(forced.status).toBe(200); expect(forced.body.status).toBe('purged');
+    expect(forced.body.purgeSummary).toMatchObject({ merchants: 1, merchant_users: 1, merchant_api_keys: 1, bank_accounts: 1 });
+    expect((await purge(req.request_id, superAdmin, { force: true })).body.code).toBe('ALREADY_PURGED');
+  });
+
+  test('anonymisation effective : identité, coordonnées, MFA, clés API, IBAN effacés ; transactions et RCCM conservés ; audit tracé', async () => {
+    const { request: req } = await svc.requestDeletion({ merchantId: M, userId: U, email: 'owner@example.test', ip: '10.0.0.1' });
+    await sql(`UPDATE account_deletion_requests SET status='processed', processed_at=NOW() - interval '40 days' WHERE request_id=$1`, [req.request_id]);
+    const r = await purge(req.request_id);
+    expect(r.status).toBe(200);
+    const m = await first('SELECT * FROM merchants WHERE merchant_id=$1', [M]);
+    expect(m.business_name).toMatch(/^Compte supprimé /); expect(m.email).toMatch(/^deleted-.*@invalid\.c-pay\.global$/); expect(m.phone).toMatch(/^deleted-/);
+    expect(m.cash_wallet_phone).toBeNull(); expect(m.webhook_url).toBeNull(); expect(m.webhook_secret).toBeNull(); expect(m.merchant_status).toBe('closed');
+    expect(m.rccm).toBe('CG-BZV-2024-B-1234');
+    const u = await first('SELECT * FROM merchant_users WHERE user_id=$1', [U]);
+    expect(u.email).toBe(`deleted-${U}@invalid.c-pay.global`); expect(u.first_name).toBe('Supprimé'); expect(u.password_hash).toBe('!purged');
+    expect(u.mfa_secret).toBeNull(); expect(u.mfa_enabled).toBe(false); expect(u.is_active).toBe(false);
+    const k = await first('SELECT * FROM merchant_api_keys WHERE merchant_id=$1', [M]);
+    expect(k.is_active).toBe(false); expect(k.api_secret).toBeNull();
+    const b = await first('SELECT * FROM bank_accounts WHERE owner_id=$1', [M]);
+    expect(b.account_number).toBe('7890'); expect(b.iban).toBeNull(); expect(b.status).toBe('removed');
+    const d = await first('SELECT * FROM account_deletion_requests WHERE request_id=$1', [req.request_id]);
+    expect(d.status).toBe('purged'); expect(d.email).toBeNull(); expect(d.ip_address).toBeNull(); expect(d.purged_at).toBeTruthy(); expect(d.purge_summary.merchant_users).toBe(1);
+    expect((await first('SELECT count(*)::int AS n FROM transactions WHERE merchant_id=$1', [M])).n).toBe(1);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'ACCOUNT_DATA_PURGED', entityId: M }));
+    const l = await request(app).get('/api/v1/admin/account-deletion-requests?status=purged').set('Authorization', `Bearer ${ops}`);
+    expect(l.body.data.map((x) => x.requestId)).toContain(req.request_id);
+    expect((await request(app).post(`/api/v1/admin/account-deletion-requests/${req.request_id}/purge`).set('Authorization', `Bearer ${token({ type: 'admin', sub: ADMIN, role: 'support_agent' })}`)).status).toBe(403);
   });
 });

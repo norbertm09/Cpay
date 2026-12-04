@@ -48,11 +48,19 @@ function createAuthClient({ apiBase = API, fetchImpl = globalThis.fetch, storage
   }
 
   // Magasin partage entre les ecrans et le client HTTP : un refresh refuse vide la session, l'UI revient au login.
+  // Audit 2026-12-03 (confidentialité, constat 4) : `epoch` change à chaque déconnexion et à chaque changement de
+  // compte ; un rafraîchissement ou un rejeu commencé sous une autre époque est abandonné (réponse tardive après
+  // déconnexion, changement d'utilisateur pendant l'attente).
+  const identityOf = (s) => (s && (s.user?.id || s.user?.userId || s.user?.email)) || null;
   const authStore = {
     session: null,
+    epoch: 0,
     listeners: new Set(),
     get() { return this.session; },
-    async set(next) { this.session = next; this.listeners.forEach((fn) => fn(next)); await persistSession(next); },
+    async set(next) {
+      if (!next || !this.session || identityOf(next) !== identityOf(this.session)) this.epoch += 1;
+      this.session = next; this.listeners.forEach((fn) => fn(next)); await persistSession(next);
+    },
     subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
   };
 
@@ -60,6 +68,7 @@ function createAuthClient({ apiBase = API, fetchImpl = globalThis.fetch, storage
   async function doRefresh() {
     const current = authStore.get();
     if (!current?.refreshToken) throw new AuthError();
+    const epoch = authStore.epoch;
     let res; let data = {};
     try {
       res = await fetchImpl(`${base}/${current.mode}/auth/refresh`, {
@@ -68,11 +77,14 @@ function createAuthClient({ apiBase = API, fetchImpl = globalThis.fetch, storage
       });
       data = await res.json().catch(() => ({}));
     } catch { throw new ApiError('Réseau indisponible', { status: 0, code: 'NETWORK' }); }
+    // Déconnexion ou changement de compte pendant l'appel : la réponse (même valide) ne restaure rien.
+    if (epoch !== authStore.epoch) throw new AuthError('Session fermée pendant le rafraîchissement');
     if (!res.ok || !data.access_token || !data.refresh_token) {
       await authStore.set(null);
       throw new AuthError(data.code === 'REFRESH_REUSED' ? 'Session révoquée par sécurité, veuillez vous reconnecter' : undefined);
     }
     const next = sessionFromResponse(current.mode, data, current, now);
+    if (data.user && identityOf(next) !== identityOf(current)) { await authStore.set(null); throw new AuthError('Session changée de compte, veuillez vous reconnecter'); }
     await authStore.set(next);
     return next;
   }
@@ -86,10 +98,12 @@ function createAuthClient({ apiBase = API, fetchImpl = globalThis.fetch, storage
   async function apiFetch(path, { auth = true, method = 'GET', body, idempotencyKey, _retried = false } = {}) {
     const headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+    const epoch = authStore.epoch;
     if (auth) {
       let session = authStore.get();
       if (!session?.accessToken) throw new AuthError();
       if (!session.expiresAt || session.expiresAt - now() < REFRESH_MARGIN_MS) session = await refreshSession();
+      if (epoch !== authStore.epoch) throw new AuthError('Session changée, opération abandonnée'); // jamais sous une autre identité
       headers.Authorization = `Bearer ${session.accessToken}`;
     }
     let res;
@@ -98,6 +112,7 @@ function createAuthClient({ apiBase = API, fetchImpl = globalThis.fetch, storage
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && auth && !_retried) {
       await refreshSession(); // jette AuthError (session videe) si le refresh echoue
+      if (epoch !== authStore.epoch) throw new AuthError('Session changée, opération abandonnée'); // pas de rejeu sous une autre identité
       return apiFetch(path, { auth, method, body, idempotencyKey, _retried: true });
     }
     if (res.status === 401 && auth) { await authStore.set(null); throw new AuthError(); }
