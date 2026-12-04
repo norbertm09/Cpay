@@ -273,7 +273,9 @@ router.get('/api-configs/env-status', adminAuth, async (req, res) => {
   res.json(status);
 });
 
-router.get('/api-configs', adminAuth, async (req, res) => {
+// Audit 2026-12-03 (confidentialité, constat 2) : liste réservée aux rôles d'exploitation, extra_params masqués
+// (ils portent les mots de passe SMTP / jetons des configurations de notification).
+router.get('/api-configs', requireRole('super_admin', 'ops_admin'), async (req, res) => {
   const { country, type, status } = req.query;
   let where = 'WHERE 1=1';
   const params = [];
@@ -292,7 +294,11 @@ router.get('/api-configs', adminAuth, async (req, res) => {
      ORDER BY provider_type, country, provider_key`,
     params
   );
-  res.json({ data: result.rows, total: result.rows.length });
+  const data = result.rows.map((row) => ({
+    ...row,
+    extra_params: Object.fromEntries(Object.entries(row.extra_params || {}).map(([k, v]) => [k, /secret|pass|token|key|pin|private/i.test(k) ? maskSecret(v) : v])),
+  }));
+  res.json({ data, total: data.length });
 });
 
 // GET une config — HOTFIX (audit §2.12) : les secrets sont masques pour TOUS les
@@ -968,6 +974,21 @@ router.get('/account-deletion-requests', requireRole('super_admin', 'ops_admin')
     const data = await require('../services/account/deletion.service').list({ status: req.query.status || 'pending', limit, offset });
     res.json({ data, page, limit });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+// Audit 2026-12-03 (constat 6) : effacement distinct de la fermeture, tracé (statut purged, auteur, compteurs, audit).
+router.post('/account-deletion-requests/:id/purge', requireRole('super_admin', 'ops_admin'), async (req, res) => {
+  try {
+    const svc = require('../services/account/deletion.service');
+    const force = req.user?.role === 'super_admin' && req.body?.force === true;
+    const out = await svc.purgeRequest({ requestId: req.params.id, force, adminId: /^[0-9a-f-]{36}$/i.test(String(req.user?.sub || '')) ? req.user.sub : null });
+    if (out.error) return res.status(out.error.status).json(out.error.body);
+    try {
+      const { auditLog } = require('../middleware/pci.middleware');
+      await auditLog({ eventType: 'ACCOUNT_DATA_PURGED', actorType: 'admin', actorId: req.user?.sub || null, entityType: 'merchant', entityId: out.request.merchant_id,
+        details: { requestId: req.params.id, summary: out.summary, force }, ipAddress: req.ip, success: true });
+    } catch (e) { logger.warn('purge audit failed', { err: e.message }); }
+    res.json({ success: true, ...svc.serialize(out.request) });
+  } catch (e) { res.status(e.statusCode || 500).json({ error: e.message, code: e.code || 'INTERNAL_ERROR' }); }
 });
 router.patch('/account-deletion-requests/:id', requireRole('super_admin', 'ops_admin'), async (req, res) => {
   const { status, note } = req.body || {};
@@ -1756,7 +1777,7 @@ router.patch('/notifications/read-all', adminAuth, async (req, res) => {
 });
 
 // ─── NOTIFICATION CONFIGS ─────────────────────────────────────────
-router.get('/notification-configs', adminAuth, async (req, res) => {
+router.get('/notification-configs', requireRole('super_admin', 'ops_admin'), async (req, res) => {
   try {
     const r = await query(`SELECT provider_key, extra_params, last_tested_at, last_test_ok FROM api_configurations WHERE provider_key LIKE 'notif_%'`);
     const cfg = {};
@@ -1797,17 +1818,24 @@ router.post('/notification-configs', requireRole('super_admin', 'ops_admin'), as
       params[f] = v;
     });
 
+    // Audit 2026-12-03 (constat 2) : les secrets de notification sont chiffrés à l'écriture (même mécanisme que
+    // PUT /api-configs) ; sans module de chiffrement on refuse d'écrire un secret en clair.
+    const secretsBox = (() => { try { return require('../config/secrets'); } catch (e) { return null; } })();
+    if (Object.keys(params).some((f) => NOTIF_SECRET_FIELDS.includes(f)) && !secretsBox) {
+      return res.status(503).json({ error: 'Chiffrement des secrets indisponible', code: 'SECRETS_UNAVAILABLE' });
+    }
+    const sealed = secretsBox ? secretsBox.encryptExtraParams(params) : params;
     const existing = await query(`SELECT config_id, extra_params FROM api_configurations WHERE provider_key=$1`, [key]);
     if (existing.rows.length) {
       // Merger avec les données existantes
-      const merged = { ...(existing.rows[0].extra_params||{}), ...params };
+      const merged = { ...(existing.rows[0].extra_params||{}), ...sealed };
       await query(`UPDATE api_configurations SET extra_params=$1, updated_at=NOW() WHERE provider_key=$2`,
         [JSON.stringify(merged), key]);
     } else {
       await query(
         `INSERT INTO api_configurations (provider_key, provider_type, display_name, status, extra_params)
          VALUES ($1,'notification',$2,'active',$3)`,
-        [key, `Notification ${section.toUpperCase()}`, JSON.stringify(params)]
+        [key, `Notification ${section.toUpperCase()}`, JSON.stringify(sealed)]
       );
     }
     res.json({success:true});
@@ -1820,7 +1848,7 @@ router.post('/notification-configs/test', requireRole('super_admin', 'ops_admin'
   try {
     const r = await query(`SELECT extra_params FROM api_configurations WHERE provider_key=$1`, [`notif_${section}`]);
     if (!r.rows.length) return res.status(404).json({error:'Configuration non trouvée — sauvegardez d\'abord'});
-    const cfg = r.rows[0].extra_params;
+    const cfg = require('../config/secrets').decryptExtraParams(r.rows[0].extra_params || {}); // audit 2026-12-03 : stockés chiffrés
 
     if (section === 'smpp') {
       const net = require('net');
@@ -1872,7 +1900,7 @@ router.post('/notification-configs/send-test', requireRole('super_admin', 'ops_a
   try {
     const r = await query(`SELECT extra_params FROM api_configurations WHERE provider_key=$1`, [`notif_${section}`]);
     if (!r.rows.length) return res.status(404).json({error:'Configuration non trouvée — sauvegardez dabord'});
-    const cfg = r.rows[0].extra_params;
+    const cfg = require('../config/secrets').decryptExtraParams(r.rows[0].extra_params || {}); // audit 2026-12-03 : stockés chiffrés
 
     if (section === 'smtp') {
       // WAVE-7 : transport commun Nodemailer 10 ; erreur SMTP décrite (code, 535…) sans identifiants.

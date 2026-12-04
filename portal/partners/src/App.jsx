@@ -12,7 +12,8 @@ const BASE = import.meta.env.REACT_APP_API_BASE_URL || '';
 const TOKEN_KEY = 'pt_token', USER_KEY = 'pt_user';
 const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } };
 const setToken = (t) => { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* navigation privee */ } };
-const purgeSession = () => { try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); } catch (e) {} };
+let sessionEpoch = 0; // audit 2026-12-03 : invalide les rejeux en vol lors d'une déconnexion / connexion
+const purgeSession = () => { sessionEpoch += 1; try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); } catch (e) {} };
 
 // Decodage local du JWT (base64url, expiration verifiee). Repli si
 // /auth/me est injoignable ; GET /auth/me reste la source du profil.
@@ -39,9 +40,11 @@ const callRefresh = () => axios.post(`${BASE}/api/v1/partners/auth/refresh`, {},
 let refreshPromise = null;
 const refreshAccessToken = () => {
   if (!refreshPromise) {
+    const epoch = sessionEpoch;
     refreshPromise = callRefresh()
       .then(({ data }) => {
         if (!data.access_token) throw new Error('no access_token');
+        if (epoch !== sessionEpoch) { const e = new Error('Session fermée pendant le rafraîchissement'); e.code = 'SESSION_CHANGED'; throw e; } // réponse tardive après déconnexion : ignorée
         setToken(data.access_token);
         return data.access_token;
       })
@@ -55,17 +58,31 @@ const NO_REFRESH_RE = /\/auth\/(login|refresh|2fa\/validate|forgot-password|rese
 // Purge token ET utilisateur, sinon AuthProvider relit pt_user -> boucle /login -> / -> 401
 const logoutLocal = () => { purgeSession(); if (window.location.pathname !== '/login') window.location = '/login'; };
 
+// Audit 2026-12-03 (confidentialité, constat 4) : une requête mise en attente pendant le rafraîchissement n'est
+// rejouée que si (a) la session rafraîchie appartient au même compte (sub + rôle du jeton) et (b) aucune
+// déconnexion ni connexion n'est intervenue entre-temps (époque de session). Sinon : aucun rejeu, déconnexion.
+const rawClaims = (t) => { try { return JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { return null; } };
+const identityOf = (t) => { const c = t ? rawClaims(t) : null; return c ? `${c.sub}|${c.role || ''}` : null; };
+const sameIdentity = (a, b) => { const x = identityOf(a); const y = identityOf(b); return !x || !y || x === y; };
+const SESSION_CHANGED = 'SESSION_CHANGED';
 api.interceptors.response.use(r => r, async e => {
   const st = e.response?.status;
   const original = e.config;
   const isAuthRoute = NO_REFRESH_RE.test(original?.url || '');
   if (st === 401 && original && !original._retry && !isAuthRoute) {
     original._retry = true;
+    const previous = String(original.headers?.Authorization || '').replace(/^Bearer\s+/i, '');
+    const epoch = sessionEpoch;
     try {
       const t = await refreshAccessToken();
+      if (epoch !== sessionEpoch || !sameIdentity(previous, t)) {
+        const changed = new Error('Session changée pendant le rafraîchissement'); changed.code = SESSION_CHANGED;
+        if (epoch === sessionEpoch) { toast.error('Votre session a changé de compte : reconnectez-vous.'); logoutLocal(); }
+        return Promise.reject(changed);
+      }
       original.headers.Authorization = `Bearer ${t}`;
       return api(original);
-    } catch (err) { logoutLocal(); }
+    } catch (err) { if (err?.code === SESSION_CHANGED) return Promise.reject(err); logoutLocal(); }
   } else if (st === 403) {
     toast.error('Accès refusé');
   } else if (st === 410 || e.response?.data?.code === 'FEATURE_DISABLED') {
@@ -276,7 +293,7 @@ const AuthProvider = ({ children }) => {
     return () => { cancelled = true; };
   }, []);
 
-  const login  = (token, u) => { setToken(token); try { localStorage.setItem(USER_KEY, JSON.stringify(u)); } catch (e) {} setUser(u); fetchProfile(token).then(p => { if (p) setUser(p); }); };
+  const login  = (token, u) => { sessionEpoch += 1; setToken(token); try { localStorage.setItem(USER_KEY, JSON.stringify(u)); } catch (e) {} setUser(u); fetchProfile(token).then(p => { if (p) setUser(p); }); };
   // Etat local vide immediatement (la page /login ne renvoie pas sur '/'),
   // puis revocation du refresh cote serveur et purge du stockage.
   const logout = () => { setUser(null); api.post('/auth/logout').catch(() => {}).finally(() => purgeSession()); };

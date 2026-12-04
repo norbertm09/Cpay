@@ -5,11 +5,11 @@ import { MemoryRouter } from 'react-router-dom';
 import AccountDeletionsPage from './AccountDeletionsPage';
 import { merchantsApi } from '../../services/api';
 vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ admin: { role: 'ops_admin' }, hasRole: () => true }) }));
-vi.mock('../../services/api', () => ({ merchantsApi: { deletionRequests: vi.fn(), processDeletion: vi.fn() } }));
+vi.mock('../../services/api', () => ({ merchantsApi: { deletionRequests: vi.fn(), processDeletion: vi.fn(), purgeDeletion: vi.fn() } }));
 
 const request = {
   requestId: 'req-1', merchantId: 'm-1', businessName: 'Boutique Moungali', country: 'CG', currency: 'XAF', status: 'pending',
-  reason: 'Fin d’activité', channel: 'android', requestedAt: '2026-11-01T10:00:00Z', retractUntil: '2026-12-01T10:00:00Z',
+  reason: 'Fin d’activité', channel: 'android', requestedAt: '2026-11-01T10:00:00Z', retractUntil: new Date(Date.now() + 20 * 86400000).toISOString(), // délai encore en cours quelle que soit la date du test
   balanceAtRequest: 12500, processedAt: null, email: 'boutique@example.com', canCancel: true,
 };
 let root, host;
@@ -65,5 +65,24 @@ test('les demandes traitées n’ont plus d’action', async () => {
   merchantsApi.deletionRequests.mockResolvedValue({ data: { data: [{ ...request, status: 'processed', processedAt: '2026-12-02T09:00:00Z' }] } });
   await mount();
   expect(host.textContent).toContain('Compte fermé');
+  expect(button('Fermer le compte')).toBeUndefined();
+});
+
+test('un compte fermé purgeable propose « Effacer les données » ; la confirmation appelle POST purge (audit 2026-12-03)', async () => {
+  merchantsApi.deletionRequests.mockResolvedValue({ data: { data: [{ ...request, status: 'processed', processedAt: '2026-11-02T10:00:00Z', canCancel: false, canPurge: true }], page: 1, limit: 50 } });
+  merchantsApi.purgeDeletion.mockResolvedValue({ data: { success: true, status: 'purged', purgeSummary: { merchants: 1, merchant_users: 2 } } });
+  await mount();
+  expect(button('Fermer le compte')).toBeUndefined();
+  await click('Effacer les données');
+  expect(host.textContent).toMatch(/Irréversible/);
+  await click('Effacer définitivement');
+  expect(merchantsApi.purgeDeletion).toHaveBeenCalledWith('req-1');
+  expect(merchantsApi.processDeletion).not.toHaveBeenCalled();
+});
+
+test('un compte fermé encore dans le délai de purge n’a aucune action', async () => {
+  merchantsApi.deletionRequests.mockResolvedValue({ data: { data: [{ ...request, status: 'processed', processedAt: '2026-12-02T10:00:00Z', canCancel: false, canPurge: false }], page: 1, limit: 50 } });
+  await mount();
+  expect(button('Effacer les données')).toBeUndefined();
   expect(button('Fermer le compte')).toBeUndefined();
 });
