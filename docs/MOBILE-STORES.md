@@ -126,6 +126,13 @@ navigation 2.9.5, OkHttp 4.12).
   par défaut (désactivable dans Profil), code mort de `SecurityManager` retiré.
 - Le palier « AGP 9 / API 37 » annoncé ici a été livré le 2026-11-11 (voir le haut de cette section).
 
+### 1.8 Protection des données sur l'appareil (lot du 2026-12-04)
+
+Avant d'élargir la diffusion : `docs/ANDROID-PROTECTION-DONNEES.md` — `FLAG_SECURE` sur toutes les fenêtres, verrou de
+session après 5 min en arrière-plan / 10 min d'inactivité, cache Room scellé par le Keystore, exclusion totale des
+sauvegardes et transferts, presse-papiers et `logcat` assainis. La recette (§ 2 du document) se fait sur le build
+`staging` puis sur la release.
+
 ## 2. Expo → App Store (iOS)
 
 ### 2.1 Comptes (une fois)

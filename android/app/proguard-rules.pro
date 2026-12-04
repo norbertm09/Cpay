@@ -44,3 +44,11 @@
 # Bibliotheques UI tierces sans regles consommateur fiables
 -dontwarn com.journeyapps.**
 -dontwarn com.google.zxing.**
+
+# ─── Lot protection des donnees (2026-12-04) : aucun journal de diagnostic (v/d/i) dans les builds R8 (release,
+#     staging) — logcat est lisible par tout outil branche en USB ; seuls w/e (incidents reseau, refresh) subsistent.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

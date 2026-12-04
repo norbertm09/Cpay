@@ -1,6 +1,4 @@
 package global.cpay.app.merchant.fragments
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -15,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import global.cpay.app.common.ApiClient
 import global.cpay.app.common.PayLink
+import global.cpay.app.common.ui.Clip
 import global.cpay.app.databinding.FragmentPayLinksBinding
 import global.cpay.app.merchant.PayLinkAdapter
 import kotlinx.coroutines.launch
@@ -55,9 +54,7 @@ class PayLinksFragment : Fragment() {
     }
 
     private fun copyLink(pl: PayLink) {
-        val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("PayLink", pl.shortUrl))
-        Toast.makeText(requireContext(), "Copié !", Toast.LENGTH_SHORT).show()
+        Clip.copy(requireContext(), pl.shortUrl)
     }
 
     private fun shareLink(pl: PayLink) {

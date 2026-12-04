@@ -1,5 +1,19 @@
 # Changelog - ameliorations integrees
 
+## 2.7.3-android-protection-donnees (2026-12-04) — app marchande : aucune donnee ne sort par l'appareil
+* `FLAG_SECURE` sur toutes les fenetres des builds release/staging (AppLock) : plus de capture, d'apercu ni de diffusion
+  d'ecran, y compris porteur, inscription, appairage, changement de mot de passe.
+* Verrou de session (`LockActivity`) : identite redemandee apres 5 min en arriere-plan ou 10 min sans toucher l'ecran
+  (preference « Deverrouillage biometrique » du profil, active par defaut). Regles pures `LockPolicy`, testees.
+* Cache Room scelle : telephone client, code d'autorisation, description des transactions et valeurs JSON (resume de
+  caisse, journal) chiffres par `KeystoreCipher` (AES-256-GCM, Keystore, extrait de SecureStore) ; base v3, ancien
+  cache en clair detruit.
+* `data_extraction_rules.xml` : tout exclu de la sauvegarde cloud et du transfert d'appareil a appareil (Android 12+
+  ignorait `allowBackup=false` pour le transfert chez certains constructeurs).
+* Presse-papiers (`Clip`) : coordonnees de virement marquees sensibles et effacees apres 60 s ; `Log.v/d/i` retires
+  par R8 ; code 2FA et confirmation forte sans autofill ni apprentissage clavier.
+* Recette et decisions (pinning, Play Integrity non retenus) : `docs/ANDROID-PROTECTION-DONNEES.md`.
+
 ## 2.7.3-compose-run-flag (2026-12-03) — `docker compose run --no-build` inconnu sur le serveur
 * `check-backlog-hote.sh --db`, `check-go-live-cg.sh` et `rotate-secrets.sh db-password` : option `--no-build` retiree
   (« unknown flag » avec la version de Compose du VPS, sections 2FA et go-live sautees le 3 decembre) ; le tag de

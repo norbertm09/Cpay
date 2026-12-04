@@ -241,6 +241,7 @@ object ApiClient {
         global.cpay.app.merchant.CashSession.clear()
         global.cpay.app.merchant.StepUp.reset()
         global.cpay.app.db.CacheManager.clearAllAsync(appContext)   // lot 4 (P1-3) : rien ne reste du marchand precedent
+        AppLock.onLoggedOut()
         appContext.sendBroadcast(Intent(ACTION_LOGOUT).setPackage(appContext.packageName))
         Handler(Looper.getMainLooper()).post {
             val i = Intent(appContext, ProfileSelectActivity::class.java)
@@ -274,5 +275,6 @@ object ApiClient {
         SessionManager.clearSession()
         global.cpay.app.merchant.CashSession.clear()
         global.cpay.app.merchant.StepUp.reset()
+        AppLock.onLoggedOut()
     }
 }
