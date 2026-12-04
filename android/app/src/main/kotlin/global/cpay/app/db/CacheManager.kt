@@ -2,14 +2,48 @@ package global.cpay.app.db
 
 import android.content.Context
 import com.google.gson.Gson
+import global.cpay.app.common.KeystoreCipher
 import global.cpay.app.common.Transaction
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
+/**
+ * Cache local Room (journal J/J-1, résumé de caisse, première page du journal).
+ *
+ * Lot « protection des données » (2026-12-04) : la base SQLite est en clair dans le sandbox de l'application ; sur un
+ * appareil rooté, débogable ou extrait, elle livrait numéros de clients, codes d'autorisation et journal. Les champs
+ * personnels des transactions ([TransactionEntity.customerPhone], [TransactionEntity.authCode],
+ * [TransactionEntity.description]) et chaque valeur JSON sont désormais scellés par [KeystoreCipher] (AES-256-GCM, clé
+ * non exportable du Keystore, clé de cache comme donnée authentifiée). Les colonnes de tri/purge (dates, type, statut,
+ * montant) restent en clair : elles ne désignent personne. Une entrée illisible est traitée comme absente (réseau).
+ */
 object CacheManager {
 
     private val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+
+    private const val CIPHER_ALIAS = "cpay_cache_v1"
+    @Volatile private var cipherOverride: KeystoreCipher? = null
+    private val cipher: KeystoreCipher get() = cipherOverride ?: KeystoreCipher.forKeystore(CIPHER_ALIAS).also { cipherOverride = it }
+
+    /** Tests JVM : chiffreur à clé en mémoire. */
+    internal fun useCipher(c: KeystoreCipher?) { cipherOverride = c }
+
+    private fun seal(aad: String, v: String?): String? = cipher.sealOrNull(aad, v)
+    private fun open(aad: String, v: String?): String? = cipher.open(aad, v)
+
+    /** Scelle les champs personnels d'une transaction avant insertion (clé de cache = identifiant + champ). */
+    internal fun sealEntity(e: TransactionEntity): TransactionEntity = e.copy(
+        authCode      = seal(e.txnId + ":auth", e.authCode),
+        customerPhone = seal(e.txnId + ":phone", e.customerPhone),
+        description   = seal(e.txnId + ":desc", e.description),
+    )
+
+    internal fun openEntity(e: TransactionEntity): TransactionEntity = e.copy(
+        authCode      = open(e.txnId + ":auth", e.authCode),
+        customerPhone = open(e.txnId + ":phone", e.customerPhone),
+        description   = open(e.txnId + ":desc", e.description),
+    )
 
     // Sauvegarder les transactions en local
     suspend fun saveTransactions(context: Context, txns: List<Transaction>, userType: String) {
@@ -29,7 +63,7 @@ object CacheManager {
                 userType      = userType
             )
         }
-        dao.insertAll(entities)
+        dao.insertAll(entities.map { sealEntity(it) })
         purgeOld(context, userType)
     }
 
@@ -38,7 +72,7 @@ object CacheManager {
         val dao = AppDatabase.get(context).transactionDao()
         val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
         val since = sdf.format(yesterday.time) + "T00:00:00"
-        return dao.getSince(userType, since)
+        return dao.getSince(userType, since).map { openEntity(it) }
     }
 
     // Purger les données de plus de J-1
@@ -77,14 +111,16 @@ object CacheManager {
 
     suspend fun <T> putJson(context: Context, key: String, value: T) {
         try {
-            AppDatabase.get(context).cacheDao().put(CacheEntryEntity(key, gson.toJson(value)))
+            val sealed = seal(key, gson.toJson(value)) ?: return
+            AppDatabase.get(context).cacheDao().put(CacheEntryEntity(key, sealed))
         } catch (_: Exception) { }
     }
 
     suspend fun <T> getJson(context: Context, key: String, type: Class<T>): Cached<T>? {
         return try {
             val e = AppDatabase.get(context).cacheDao().get(key) ?: return null
-            val v = gson.fromJson(e.json, type) ?: return null
+            val json = open(key, e.json) ?: return null
+            val v = gson.fromJson(json, type) ?: return null
             Cached(v, e.savedAt)
         } catch (_: Exception) { null }
     }

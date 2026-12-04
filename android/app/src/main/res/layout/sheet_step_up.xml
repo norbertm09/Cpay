@@ -26,7 +26,8 @@
         app:errorEnabled="true">
         <com.google.android.material.textfield.TextInputEditText android:id="@+id/et_stepup"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textSize="18sp" android:imeOptions="actionDone" android:maxLines="1"/>
+            android:textSize="18sp" android:imeOptions="actionDone|flagNoPersonalizedLearning" android:maxLines="1"
+            android:importantForAutofill="no"/>
     </com.google.android.material.textfield.TextInputLayout>
     <com.google.android.material.button.MaterialButton android:id="@+id/btn_stepup_confirm"
         style="@style/Widget.CPay.Button.Primary" android:layout_width="match_parent"

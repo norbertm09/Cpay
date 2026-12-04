@@ -1,7 +1,5 @@
 package global.cpay.app.merchant.fragments
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -28,6 +26,7 @@ import global.cpay.app.common.BankInstructions
 import global.cpay.app.common.SecurityManager
 import global.cpay.app.common.Transfer
 import global.cpay.app.common.TransferRequest
+import global.cpay.app.common.ui.Clip
 import global.cpay.app.common.ui.Fmt
 import global.cpay.app.common.ui.ResultSheet
 import global.cpay.app.common.ui.StatusUi
@@ -260,11 +259,8 @@ class TransfersFragment : Fragment() {
         dlg.show()
     }
 
-    private fun copy(text: String) {
-        val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("C-Pay", text))
-        Toast.makeText(requireContext(), R.string.copied, Toast.LENGTH_SHORT).show()
-    }
+    /** Instructions de virement (coordonnees bancaires) : valeur sensible, apercu masque et effacee apres 60 s. */
+    private fun copy(text: String) = Clip.copy(requireContext(), text, sensitive = true)
 
     // ─── Detail / annulation ────────────────────────────────────────
     private fun showDetail(t: Transfer) {

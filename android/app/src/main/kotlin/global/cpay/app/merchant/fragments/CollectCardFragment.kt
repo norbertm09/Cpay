@@ -1,7 +1,5 @@
 package global.cpay.app.merchant.fragments
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -21,6 +19,7 @@ import global.cpay.app.common.ApiClient
 import global.cpay.app.common.ApiErrors
 import global.cpay.app.common.CashCollectRequest
 import global.cpay.app.common.SecurityManager
+import global.cpay.app.common.ui.Clip
 import global.cpay.app.common.ui.Fmt
 import global.cpay.app.databinding.FragmentCollectCardBinding
 import global.cpay.app.merchant.MerchantMainActivity
@@ -64,9 +63,7 @@ class CollectCardFragment : Fragment() {
         b.btnDone.setOnClickListener { act?.pop() }
         b.btnCopy.setOnClickListener {
             val u = url ?: return@setOnClickListener
-            val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("C-Pay", u))
-            Toast.makeText(requireContext(), R.string.copied, Toast.LENGTH_SHORT).show()
+            Clip.copy(requireContext(), u)
         }
         b.btnShare.setOnClickListener {
             val u = url ?: return@setOnClickListener

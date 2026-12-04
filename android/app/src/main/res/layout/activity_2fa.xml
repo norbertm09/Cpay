@@ -37,7 +37,7 @@
                 <EditText android:id="@+id/et_2fa_code" android:layout_width="match_parent" android:layout_height="68dp" android:inputType="number"
                     android:background="@drawable/bg_input" android:padding="12dp" android:textSize="30sp" android:textStyle="bold" android:letterSpacing="0.35"
                     android:textColor="@color/brand_navy" android:gravity="center" android:textColorHint="@color/on_surface_disabled" android:hint="000000"
-                    android:maxLength="6" android:layout_marginBottom="12dp" android:importantForAutofill="no"/>
+                    android:maxLength="6" android:layout_marginBottom="12dp" android:importantForAutofill="no" android:imeOptions="flagNoPersonalizedLearning"/>
                 <com.google.android.material.button.MaterialButton android:id="@+id/btn_verify_2fa" style="@style/Widget.CPay.Button.Primary"
                     android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/twofa_verify_button"/>
             </LinearLayout>

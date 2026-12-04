@@ -2,7 +2,6 @@ package global.cpay.app.onboarding
 
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -85,7 +84,6 @@ class LoginActivity : AppCompatActivity() {
             try {
                 val response = if (userType == "merchant") ApiClient.api.merchantLogin(LoginRequest(identifier, password))
                                else ApiClient.api.cardholderLogin(LoginRequest(identifier, password))
-                Log.d("CPay", "Login response: ${response.code()}")
 
                 val body = response.body()
                 if (response.isSuccessful && body != null) {

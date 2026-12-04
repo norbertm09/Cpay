@@ -400,7 +400,7 @@
     <string name="profile_password">Mot de passe</string>
     <string name="profile_password_sub">Modifier mon mot de passe</string>
     <string name="profile_biometric">Déverrouillage biométrique</string>
-    <string name="profile_biometric_sub">Demander l\'empreinte à l\'ouverture de l\'application</string>
+    <string name="profile_biometric_sub">Empreinte ou code de l\'appareil à l\'ouverture, après 5 min en arrière-plan ou 10 min sans activité</string>
     <string name="profile_biometric_unavailable">Aucun capteur biométrique configuré sur cet appareil</string>
     <string name="profile_preferences">Préférences</string>
     <string name="profile_language">Langue</string>
@@ -489,4 +489,11 @@
     <string name="profile_delete_requested">Demande de suppression enregistrée</string>
     <string name="profile_delete_owner_only">Seul le propriétaire du compte peut demander sa suppression</string>
     <string name="profile_open_link_error">Impossible d’ouvrir le lien</string>
+
+    <!-- Lot protection des donnees (2026-12-04) : ecran de verrou -->
+    <string name="lock_title">Session verrouillée</string>
+    <string name="lock_subtitle">Confirmez votre identité pour reprendre</string>
+    <string name="lock_body">Après quelques minutes d’inactivité, C-Pay demande à nouveau votre empreinte ou le code de l’appareil.</string>
+    <string name="lock_unlock">Déverrouiller</string>
+    <string name="lock_logout">Se déconnecter</string>
 </resources>

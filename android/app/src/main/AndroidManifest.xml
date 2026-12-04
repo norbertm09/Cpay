@@ -15,6 +15,7 @@
         android:resizeableActivity="true"
         android:name=".CPlusApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -51,6 +52,11 @@
 
         <activity android:name=".common.ReceiptActivity"
             android:screenOrientation="portrait" android:exported="false"/>
+
+        <!-- Lot protection des donnees (2026-12-04) : ecran de verrou pose par AppLock (voir docs/ANDROID-PROTECTION-DONNEES.md) -->
+        <activity android:name=".common.LockActivity"
+            android:screenOrientation="portrait" android:exported="false"
+            android:theme="@style/Theme.CPay.Splash"/>
 
         <activity android:name=".common.TwoFAActivity"
             android:screenOrientation="portrait" android:exported="false"
