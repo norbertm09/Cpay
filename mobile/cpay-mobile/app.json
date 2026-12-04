@@ -2,13 +2,13 @@
   "expo": {
     "name": "C-Pay",
     "slug": "cpay-mobile",
-    "version": "2.7.2",
+    "version": "2.7.3",
     "orientation": "portrait",
     "scheme": "cpay",
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "global.cpay.mobile",
-      "buildNumber": "272",
+      "buildNumber": "273",
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -27,7 +27,7 @@
     },
     "android": {
       "package": "global.cpay.mobile",
-      "versionCode": 272,
+      "versionCode": 273,
       "permissions": [
         "INTERNET"
       ],

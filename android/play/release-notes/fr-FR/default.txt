@@ -1,0 +1,1 @@
+Sécurité renforcée : verrouillage automatique après quelques minutes d'inactivité, données locales chiffrées, écrans protégés contre les captures et les sauvegardes. Corrections diverses.

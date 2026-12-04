@@ -652,6 +652,8 @@ jobs:
         run: bash scripts/tests/rotate-secrets.test.sh
       - name: check-backlog-hote.sh (etat du backlog serveur sur une arborescence simulee, aucun secret affiche)
         run: bash scripts/tests/check-backlog-hote.test.sh
+      - name: play-upload.sh (publication Google Play contre un faux serveur — JWT RS256, edition, AAB, canal, promotion)
+        run: bash scripts/tests/play-upload.test.sh
       - name: Syntaxe des scripts shell
         run: |
           for f in scripts/*.sh docker/api-entrypoint.sh; do

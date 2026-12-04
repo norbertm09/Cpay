@@ -1,0 +1,64 @@
+# Promotion d'une version Android entre canaux Google Play (2026-12-04) — docs/MOBILE-STORES.md § 1.9.
+# Exemple : versionCode 5 valide en tests internes → production progressive 10 % (status inProgress, fraction 0.1),
+# puis 100 % (completed). Le versionCode doit deja avoir ete envoye (release.yml ou console).
+name: Google Play — promotion
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'versionCode Android deja envoye (ex. 5 pour 2.7.3)'
+        required: true
+        type: string
+      track:
+        description: 'Canal cible'
+        required: true
+        type: choice
+        default: production
+        options: [internal, alpha, beta, production]
+      status:
+        description: 'completed = 100 % ; inProgress = progressif (fraction) ; halted = suspendu ; draft = brouillon'
+        required: true
+        type: choice
+        default: inProgress
+        options: [completed, inProgress, halted, draft]
+      user_fraction:
+        description: 'Fraction des utilisateurs pour inProgress (0.05 = 5 %, 0.5 = 50 %)'
+        required: false
+        type: string
+        default: '0.1'
+      notes:
+        description: "Notes de version (fr-FR, 500 caracteres max) ; vide = android/play/release-notes/fr-FR/default.txt"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: ${{ inputs.track }} ← versionCode ${{ inputs.version_code }} (${{ inputs.status }})
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Promotion
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          VC: ${{ inputs.version_code }}
+          TRACK: ${{ inputs.track }}
+          STATUS: ${{ inputs.status }}
+          FRACTION: ${{ inputs.user_fraction }}
+          NOTES_TEXT: ${{ inputs.notes }}
+        run: |
+          set -eu
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || { echo "::error::secret PLAY_SERVICE_ACCOUNT_JSON absent (docs/MOBILE-STORES.md § 1.9)"; exit 1; }
+          case "$VC" in *[!0-9]*|"") echo "::error::version_code invalide : $VC"; exit 1 ;; esac
+          NOTES=android/play/release-notes/fr-FR/default.txt
+          if [ -n "$NOTES_TEXT" ]; then printf '%s\n' "$NOTES_TEXT" > "$RUNNER_TEMP/notes.txt"; NOTES="$RUNNER_TEMP/notes.txt"; fi
+          FR=""; [ "$STATUS" = inProgress ] && FR="$FRACTION"
+          bash scripts/play-upload.sh promote --version-code "$VC" --track "$TRACK" --status "$STATUS" ${FR:+--fraction "$FR"} --notes "$NOTES" --lang fr-FR
+          bash scripts/play-upload.sh status --track "$TRACK" | tee -a "$GITHUB_STEP_SUMMARY"
