@@ -105,3 +105,45 @@ test('erreurs API : message et code du serveur ; appel anonyme sans Bearer ; log
   assert.equal(JSON.parse(call.init.body).refreshToken, 'refresh-1');
   assert.equal(c.authStore.get(), null);
 });
+
+// ─── Audit 2026-12-03 (confidentialité, constat 4) ───
+test('déconnexion pendant un refresh : la réponse tardive ne restaure pas la session', async () => {
+  let t = 1_000_000; let release;
+  const fetchImpl = makeFetch((url) => (url.endsWith('/auth/refresh') ? new Promise((res) => { release = () => res(json(200, loginResponse(2))); }) : json(200, {})));
+  const c = createAuthClient({ apiBase: 'https://api.test/api/v1', fetchImpl, storage: memoryStorage(), now: () => t });
+  await c.authStore.set(c.sessionFromResponse(loginResponse(1)));
+  t += 880_000;
+  const pending = c.apiFetch('/merchant/cash/summary');     // déclenche un refresh en vol
+  await new Promise((r) => setImmediate(r));
+  await c.authStore.set(null);                                // déconnexion
+  release();
+  await assert.rejects(pending, (e) => e instanceof AuthError);
+  assert.equal(c.authStore.get(), null, 'la session reste vide après la réponse tardive');
+});
+
+test('changement de compte pendant l’attente : la requête n’est pas rejouée sous la nouvelle identité', async () => {
+  let t = 1_000_000; let n = 0; let release;
+  const fetchImpl = makeFetch((url) => {
+    if (url.endsWith('/auth/refresh')) return new Promise((res) => { release = () => res(json(200, { ...loginResponse(2), user: { id: 'u1', name: 'Boutique' } })); });
+    n += 1; return n === 1 ? json(401, {}) : json(200, { data: ['NE DOIT PAS ARRIVER'] });
+  });
+  const c = createAuthClient({ apiBase: 'https://api.test/api/v1', fetchImpl, storage: memoryStorage(), now: () => t });
+  await c.authStore.set(c.sessionFromResponse(loginResponse(1)));
+  const pending = c.apiFetch('/merchant/cash/history');     // 401 → refresh en vol
+  await new Promise((r) => setImmediate(r));
+  await c.authStore.set(c.sessionFromResponse({ ...loginResponse(3), user: { id: 'u2', name: 'Autre' } }));  // autre compte connecté entre-temps
+  release();
+  await assert.rejects(pending, (e) => e instanceof AuthError);
+  assert.equal(fetchImpl.calls.filter((x) => x.url.endsWith('/merchant/cash/history')).length, 1, 'aucun rejeu');
+  assert.equal(c.authStore.get().user.id, 'u2', 'la session du second compte est intacte');
+});
+
+test('refresh renvoyant un autre utilisateur : session vidée, AuthError', async () => {
+  let t = 1_000_000;
+  const fetchImpl = makeFetch((url) => (url.endsWith('/auth/refresh') ? json(200, { ...loginResponse(2), user: { id: 'u9', name: 'Intrus' } }) : json(200, {})));
+  const c = createAuthClient({ apiBase: 'https://api.test/api/v1', fetchImpl, storage: memoryStorage(), now: () => t });
+  await c.authStore.set(c.sessionFromResponse(loginResponse(1)));
+  t += 880_000;
+  await assert.rejects(c.apiFetch('/merchant/cash/summary'), (e) => e instanceof AuthError && /changée de compte/.test(e.message));
+  assert.equal(c.authStore.get(), null);
+});

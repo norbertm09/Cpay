@@ -1,5 +1,35 @@
 # Changelog - ameliorations integrees
 
+## 2.7.3-compose-run-flag (2026-12-03) — `docker compose run --no-build` inconnu sur le serveur
+* `check-backlog-hote.sh --db`, `check-go-live-cg.sh` et `rotate-secrets.sh db-password` : option `--no-build` retiree
+  (« unknown flag » avec la version de Compose du VPS, sections 2FA et go-live sautees le 3 decembre) ; le tag de
+  l'image en service exporte par `cpay_export_deployed_tag` suffit a eviter toute reconstruction.
+
+## 2.7.3-db-ssl-servername (2026-12-03) — DB_SSL_SERVERNAME effectif avec un nom d'hote
+* Le pilote pg remplace `servername` par DB_HOST (SNI) des que l'hote n'est pas une IP : la variable n'agissait
+  jamais avec `<instance>.eu.clouddb.ovh.net` (certificat OVH Web Cloud DB auto-signe CN=<instance>,
+  ERR_TLS_CERT_ALTNAME_INVALID constate le 3 decembre). `buildSslConfig` impose desormais `checkServerIdentity` sur
+  le nom attendu ; test ; LOT-0 § 4 : extraction du certificat par `openssl s_client` (aucun telechargement propose
+  par l'offre).
+
+## 2.7.3-confidentialite-1203 (2026-12-03) — audit confidentialite du 3 decembre (6 constats)
+* Reponses des portails de distribution sans empreinte de mot de passe ni secret MFA : colonnes explicites + filtre de
+  sortie `omitSensitive` sur les quatre routeurs (vues comprises).
+* Configurations de notification : secrets chiffres a l'ecriture, masques dans `GET /api-configs` et
+  `GET /notification-configs` (reserves a super_admin / ops_admin), dechiffres pour les tests d'envoi.
+* Secrets TOTP chiffres au repos (AES-256-GCM, CONFIG_ENCRYPTION_KEY) : `sealMfaSecret` / `openMfaSecret`, migration
+  016 (colonnes 255), `scripts/encrypt-mfa-secrets.js` lance par `deploy.sh` apres les migrations (avec
+  `encrypt-api-configs.js`).
+* Sessions : portails agent / agency / bank / partners — rejeu uniquement sous la meme identite et sans deconnexion
+  intermediaire (epoque de session) ; Expo `auth-client` — epoque, refresh tardif ignore apres deconnexion, refresh
+  d'un autre utilisateur refuse. 3 tests Expo.
+* Journaux : format Winston de masquage (`config/redact.js`), reponses Airtel resumees.
+* Suppression de compte : effacement distinct de la fermeture (`POST /admin/account-deletion-requests/:id/purge`,
+  delai ACCOUNT_PURGE_DELAY_DAYS, statut `purged`, resume, audit ACCOUNT_DATA_PURGED, bouton back-office) ;
+  `docs/DONNEES-PERSONNELLES.md` (inventaire, durees), page legale mise a jour.
+* `docs/AUDIT-2026-12-03-CONFIDENTIALITE.md` : reponse constat par constat ; tests
+  `audit-1203-confidentialite.test.js` (9 cas), `lot4-account-deletion.test.js` (+2), portail admin (+2).
+
 ## 2.7.3-deploy-db-preflight (2026-11-18) — connexion PostgreSQL testee avant sauvegarde et migrations
 * Incident du 18 novembre : DB_SSL_CA_FILE renseigne sans fichier sur l'hote + retrait de DB_SSL_REJECT_UNAUTHORIZED ->
   le certificat de l'instance OVH Cloud DB est AUTO-SIGNE (DEPTH_ZERO_SELF_SIGNED_CERT), les migrations ont echoue

@@ -16,6 +16,7 @@ const STATUS_MAP = {
   processed: { label: 'Compte fermé', tone: 'success' },
   rejected: { label: 'Refusée', tone: 'error' },
   cancelled: { label: 'Annulée par le marchand', tone: 'neutral' },
+  purged: { label: 'Données effacées', tone: 'neutral' },
 };
 const CHANNELS = { app: 'Application', web: 'Formulaire web', support: 'Support', android: 'Android', expo: 'Mobile' };
 
@@ -36,8 +37,15 @@ export default function AccountDeletionsPage() {
   const act = async () => {
     setBusy(true);
     try {
-      await merchantsApi.processDeletion(sel.requestId, { status: mode, note: note.trim() || undefined });
-      toast.success(mode === 'processed' ? 'Compte fermé : utilisateurs désactivés, marchand suspendu, sessions révoquées' : 'Demande refusée, compte conservé');
+      if (mode === 'purged') {
+        // Audit 2026-12-03 : effacement (anonymisation) distinct de la fermeture, tracé côté API (statut purged, audit)
+        const r = await merchantsApi.purgeDeletion(sel.requestId);
+        const sum = r.data?.purgeSummary || {};
+        toast.success(`Données effacées : ${Object.entries(sum).map(([k, v]) => `${k} ${v}`).join(', ') || 'ok'}`);
+      } else {
+        await merchantsApi.processDeletion(sel.requestId, { status: mode, note: note.trim() || undefined });
+        toast.success(mode === 'processed' ? 'Compte fermé : utilisateurs désactivés, marchand suspendu, sessions révoquées' : 'Demande refusée, compte conservé');
+      }
       setSel(null); setMode(null); setNote(''); list.refresh();
     } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
   };
@@ -50,12 +58,16 @@ export default function AccountDeletionsPage() {
     { key: 'retractUntil', label: 'Rétractation jusqu’au', render: (r) => r.status === 'pending' ? <span className={retractOver(r) ? 'cell-date' : 'cell-date text-muted'}>{fmtDate(r.retractUntil)}{!retractOver(r) && <Badge tone="info">délai en cours</Badge>}</span> : '—' },
     { key: 'status', label: 'Statut', render: (r) => <StatusBadge status={r.status} map={STATUS_MAP} /> },
     { key: 'processedAt', label: 'Traitée le', render: (r) => <span className="cell-date">{fmtDateTime(r.processedAt)}</span> },
-    { key: 'actions', label: '', sortable: false, render: (r) => r.status === 'pending' && (
+    { key: 'actions', label: '', sortable: false, render: (r) => (r.status === 'pending' ? (
       <div className="row-actions">
         <Button size="xs" variant="danger-outline" onClick={() => { setSel(r); setMode('processed'); }}>Fermer le compte</Button>
         <Button size="xs" onClick={() => { setSel(r); setMode('rejected'); }}>Refuser</Button>
       </div>
-    ) },
+    ) : r.status === 'processed' && r.canPurge ? (
+      <div className="row-actions">
+        <Button size="xs" variant="danger-outline" onClick={() => { setSel(r); setMode('purged'); }}>Effacer les données</Button>
+      </div>
+    ) : null) },
   ];
   return (
     <div className="stack-lg">
@@ -66,15 +78,17 @@ export default function AccountDeletionsPage() {
         <Stat label="Fermeture = suspension" value="utilisateurs désactivés" icon="users" tone="accent" small />
       </div>
       <Callout tone="info">Attendre la fin du délai de rétractation sauf demande explicite du marchand. Un solde non nul doit être reversé avant la fermeture (Caisse → virement) : la fermeture ne déclenche aucun paiement.</Callout>
-      <Card flush title="Demandes" actions={<Chips value={status} onChange={(v) => set({ status: v || 'all', page: '' })} items={[{ value: 'pending', label: 'À traiter' }, { value: 'processed', label: 'Comptes fermés' }, { value: 'rejected', label: 'Refusées' }, { value: 'cancelled', label: 'Annulées' }]} />}>
+      <Card flush title="Demandes" actions={<Chips value={status} onChange={(v) => set({ status: v || 'all', page: '' })} items={[{ value: 'pending', label: 'À traiter' }, { value: 'processed', label: 'Comptes fermés' }, { value: 'purged', label: 'Données effacées' }, { value: 'rejected', label: 'Refusées' }, { value: 'cancelled', label: 'Annulées' }]} />}>
         <DataTable columns={cols} rows={rows} keyField="requestId" loading={list.loading} error={list.error} onRetry={list.reload} page={page} limit={LIMIT} total={rows.length < LIMIT ? (page - 1) * LIMIT + rows.length : undefined} onPage={setPage} dense empty="Aucune demande" emptyIcon="shield" />
       </Card>
       {sel && (
-        <Modal title={mode === 'processed' ? 'Fermer le compte marchand' : 'Refuser la demande'} sub={`${sel.businessName || sel.merchantId} · demande du ${fmtDate(sel.requestedAt)}`} onClose={close} size="sm"
-          footer={<><Button onClick={close} disabled={busy}>Annuler</Button><Button variant={mode === 'processed' ? 'danger' : 'primary'} loading={busy} onClick={act} disabled={mode === 'rejected' && note.trim().length < 3}>{mode === 'processed' ? 'Fermer le compte' : 'Refuser'}</Button></>}>
+        <Modal title={mode === 'purged' ? 'Effacer les données personnelles' : mode === 'processed' ? 'Fermer le compte marchand' : 'Refuser la demande'} sub={`${sel.businessName || sel.merchantId} · demande du ${fmtDate(sel.requestedAt)}`} onClose={close} size="sm"
+          footer={<><Button onClick={close} disabled={busy}>Annuler</Button><Button variant={mode === 'rejected' ? 'primary' : 'danger'} loading={busy} onClick={act} disabled={mode === 'rejected' && note.trim().length < 3}>{mode === 'purged' ? 'Effacer définitivement' : mode === 'processed' ? 'Fermer le compte' : 'Refuser'}</Button></>}>
           <div className="stack">
             <KeyValue rows={[['Motif', sel.reason || '—'], ['Canal', CHANNELS[sel.channel] || sel.channel || '—'], ['Solde à la demande', sel.balanceAtRequest == null ? '—' : fmtMoney(sel.balanceAtRequest, sel.currency)], ['Rétractation jusqu’au', fmtDate(sel.retractUntil)], ['E-mail', sel.email || '—']]} />
-            {mode === 'processed' ? <>
+            {mode === 'purged' ? <>
+              <Callout tone="error">Irréversible : identité, coordonnées, identifiants, clés API et comptes bancaires du marchand et de ses utilisateurs sont anonymisés. Les transactions, règlements et journaux d’audit sont conservés sous forme pseudonymisée (obligations légales, voir docs/DONNEES-PERSONNELLES.md).</Callout>
+            </> : mode === 'processed' ? <>
               {!retractOver(sel) && <Callout tone="warn">Le délai de rétractation n’est pas écoulé : ne fermer que sur demande explicite et vérifiée du marchand.</Callout>}
               {Number(sel.balanceAtRequest) > 0 && <Callout tone="warn">Solde non nul à la demande : vérifier qu’il a été reversé.</Callout>}
               <Callout tone="error">Irréversible depuis le portail : les utilisateurs sont désactivés, le marchand passe en statut suspendu et toutes les sessions sont révoquées. Les données comptables sont conservées (obligations légales).</Callout>
